@@ -106,8 +106,9 @@ extrato do merchant ficam errados. Para o produto de "receita do dia a cada 15 m
 o dia começaria às 21h.
 
 **Correção.** Macro `to_business_tz` (DuckDB: `AT TIME ZONE`; BigQuery:
-`DATETIME(ts, 'America/Sao_Paulo')`). O fato guarda as duas versões: `*_utc` (fonte) e
-`*_brt` (negócio), e a partição é por `created_date_brt`.
+`DATETIME(ts, 'America/Sao_Paulo')`). O UTC da fonte fica na camada intermediate; os marts
+só têm colunas `*_brt` (negócio), e a partição é por `created_date_brt`
+([ADR-0015](adr/0015-intermediate-utc-e-marts-em-brasilia.md)).
 
 ## 4. "Receita" mal definida (alta)
 
@@ -182,7 +183,12 @@ estorno é pergunta para o time financeiro (ver README).
 inteiros devolve FLOAT64. O problema real é usar ponto flutuante para dinheiro: a soma de
 todos os valores dá 1.428.378,5899999898 em vez de 1.428.378,59. Pequeno, mas aparece em
 conciliação centavo a centavo. **Correção:** centavos inteiros como fonte da verdade e
-`DECIMAL(18,2)` (no BigQuery, `NUMERIC`) para reais.
+`DECIMAL(18,2)` (no BigQuery, `NUMERIC`) para reais, pela macro `cents_to_brl`.
+
+**Armadilha na correção.** No DuckDB, `cast(x as decimal(18,2)) / 100` também devolve
+DOUBLE (divisão de DECIMAL por inteiro), e a primeira versão da macro caiu nisso: a soma das
+taxas dos dois lotes saía `10476.340000000018`. A macro passou a usar `* 0.01`, que mantém
+DECIMAL. A taxa em risco, que é uma estimativa com fração de centavo, usa `DECIMAL(18,8)`.
 
 ## 11. Sem testes, documentação, freshness ou grão (média)
 
