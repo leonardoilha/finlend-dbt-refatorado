@@ -114,6 +114,22 @@ Avisos que o agente deve dar: o trimestre ainda está em andamento, chargebacks 
 semanas depois da venda (então as taxas das vendas recentes ainda vão subir), e 3 eventos é
 uma base pequena: um chargeback a mais ou a menos muda a classificação.
 
+**A regra muda a resposta** ([ADR-0017](docs/adr/0017-chargeback-duas-regras-e-agente-pergunta.md)).
+Pela data do chargeback (`chargeback_rate_by_event`, em
+[`resultados/2b_chargeback_trimestre_por_evento.md`](resultados/2b_chargeback_trimestre_por_evento.md))
+são **6 merchants** acima de 2%: M003 6,80%, M017 4,85%, M020 3,95%, M011 3,85%, M016 3,42% e
+M010 2,97%. M003 Farmácia Vida não teve chargeback em nenhuma venda do trimestre; os 7 são de
+vendas antigas. Dos 31 chargebacks registrados no trimestre, só 13 são de vendas do trimestre.
+
+**Protocolo do agente para "taxa de chargeback"** (enquanto Risco/produto não definir a regra):
+
+1. Consultar `chargeback_rate` e `chargeback_rate_by_event` com o mesmo período e agrupamento.
+2. Mostrar as duas lado a lado.
+3. Explicar em uma frase: coorte = das vendas do período, quantas viraram chargeback; evento =
+   chargebacks registrados no período, de vendas de qualquer data, sobre as vendas do período.
+4. Perguntar qual regra a pessoa quer usar e, se ela escolher, repetir a resposta só com ela.
+5. Nunca responder só com a versão por evento.
+
 ### 3. "Quanto a FinLend faturou em taxas na última semana?"
 
 ```bash
