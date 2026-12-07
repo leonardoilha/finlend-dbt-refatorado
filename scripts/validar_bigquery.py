@@ -5,8 +5,8 @@ SQL compilado para o adaptador bigquery:
   1. é sintaticamente válido no dialeto BigQuery (parser do sqlglot);
   2. não contém funções ou sintaxe que só existem no DuckDB.
 
-Compila nos dois modos do incremental (primeira carga e execução incremental), porque o
-Jinja gera SQLs diferentes em cada um.
+Compila nos modos do incremental (primeira carga, execução incremental e execução de 15 min
+com limite de partições, ADR-0018), porque o Jinja gera SQLs diferentes em cada um.
 
 Sem credenciais: a conexão do dbt-bigquery é substituída por uma falsa. Por isso o script
 NÃO executa nada no BigQuery; tipos e funções só seriam conferidos de verdade executando.
@@ -71,7 +71,7 @@ def preparar_adaptador(modo: str) -> None:
 
     def get_relation(self, database, schema, identifier, *args, **kwargs):
         # No modo incremental a tabela "já existe", então is_incremental() é verdadeiro.
-        if modo == "incremental":
+        if modo.startswith("incremental"):
             return BigQueryRelation.create(
                 database=database, schema=schema, identifier=identifier, type="table"
             )
@@ -101,6 +101,7 @@ def validar(modo: str, pasta: Path) -> int:
         "compile", "--project-dir", str(RAIZ), "--profiles-dir", str(perfis),
         "--target-path", str(alvo), "--no-populate-cache",
         "--exclude", "tag:legacy", "--quiet",
+        *(["--vars", "{limit_merge_days: 35}"] if modo == "incremental_limite" else []),
     ])
     if not res.success:
         print(f"[{modo}] compilação falhou: {res.exception}")
@@ -128,7 +129,7 @@ def validar(modo: str, pasta: Path) -> int:
 
 def main() -> None:
     with tempfile.TemporaryDirectory() as tmp:
-        falhas = sum(validar(modo, Path(tmp)) for modo in ("full", "incremental"))
+        falhas = sum(validar(modo, Path(tmp)) for modo in ("full", "incremental", "incremental_limite"))
     if falhas:
         raise SystemExit("SQL BigQuery com problemas")
     print("\nBIGQUERY OK (sintaxe e dialeto; nada foi executado no BigQuery)")

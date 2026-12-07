@@ -7,7 +7,7 @@
     _ingested_at e perderia uma linha que chegasse antes da marca d'água menos 3h.
     Severidade warn; scripts/reconciliar.py reage com full refresh do histórico (ADR-0016).
 */
-{{ config(severity='warn', tags=['reconciliation']) }}
+{{ config(severity=var('reconciliation_severity', 'warn'), tags=['reconciliation', 'full_scan']) }}
 
 with
     status_events as (

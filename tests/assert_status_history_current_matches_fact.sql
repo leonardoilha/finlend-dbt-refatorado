@@ -2,6 +2,9 @@
     Regra: o status da linha atual do histórico é o current_status de fct_transactions.
     Os dois modelos são incrementais e independentes; divergência indica erro de janela.
 */
+-- full_scan: varre o fato inteiro; fica fora da execução de 15 min (ADR-0018).
+{{ config(tags=['full_scan']) }}
+
 with
     transactions as (
         select

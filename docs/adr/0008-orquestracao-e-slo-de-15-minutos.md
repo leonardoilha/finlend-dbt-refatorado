@@ -1,6 +1,6 @@
 # ADR-0008: Orquestração em três cadências e SLO de 15 minutos em 95% das execuções
 
-- **Status:** Proposta (esboço na Parte 6 do README; não implementado)
+- **Status:** Substituída por [ADR-0018](0018-orquestracao-dbt-cloud-e-slo.md)
 - **Data:** 2026-12-07
 - **Etapa do desafio:** Parte 4 (produção) e Parte 6
 - **Decisores:** Leonardo

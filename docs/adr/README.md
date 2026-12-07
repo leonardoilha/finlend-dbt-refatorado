@@ -16,7 +16,7 @@ não se edita: mudar de ideia gera um ADR novo que o substitui.
 | [0005](0005-datas-de-negocio-em-brasilia.md) | Datas de negócio em America/Sao_Paulo e relógio oficial | Partes 2 e 3 | Aceita |
 | [0006](0006-incremental-por-ingested-at.md) | Incremental com janela em `_ingested_at` e agregações idempotentes | Parte 4 | Aceita |
 | [0007](0007-camada-semantica-metricflow.md) | Camada semântica em MetricFlow, com definições explícitas | Parte 3 | Aceita |
-| [0008](0008-orquestracao-e-slo-de-15-minutos.md) | Orquestração em três cadências e SLO de 15 min em 95% das execuções | Partes 4 e 6 | Proposta |
+| [0008](0008-orquestracao-e-slo-de-15-minutos.md) | Orquestração em três cadências e SLO de 15 min em 95% das execuções | Partes 4 e 6 | Substituída por 0018 |
 | [0009](0009-ci-com-prova-da-invariante.md) | CI com `dbt build` e prova da invariante em cada PR | transversal | Aceita |
 | [0010](0010-historico-de-merchants.md) | Merchants como SCD 1 agora, snapshot (SCD 2) depois | Partes 2 e 4 | Aceita / Proposta |
 | [0011](0011-prefixos-de-coluna.md) | Não adotar agora os prefixos de tipo nas colunas | transversal | Rejeitada |
@@ -26,3 +26,4 @@ não se edita: mudar de ideia gera um ADR novo que o substitui.
 | [0015](0015-intermediate-utc-e-marts-em-brasilia.md) | Estado em UTC na intermediate, fato só com datas de Brasília | Partes 2 e 4 | Aceita |
 | [0016](0016-reconciliacao-diaria-do-incremental.md) | Reconciliação diária do incremental com full refresh condicional | Partes 4 e 6 | Aceita |
 | [0017](0017-chargeback-duas-regras-e-agente-pergunta.md) | Taxa de chargeback com duas regras, e o agente pergunta qual usar | Parte 3 | Aceita |
+| [0018](0018-orquestracao-dbt-cloud-e-slo.md) | Orquestração na dbt Cloud, SLO separado do ingestor e MERGE limitado a 35 dias | Partes 4 e 6 | Aceita |
