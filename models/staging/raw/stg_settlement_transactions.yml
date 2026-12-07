@@ -1,0 +1,26 @@
+version: 2
+
+models:
+  - name: stg_settlement_transactions
+    description: >
+      Grão: uma linha por (settlement_id, transaction_id). Ponte que explode
+      settlements.transaction_ids. Cada transação aparece em no máximo um repasse.
+    columns:
+      - name: transaction_id
+        description: "Transação coberta. Única: uma transação só é repassada uma vez."
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              # Repasses podem chegar antes da transação (17 casos no lote 1, resolvidos no
+              # lote 2). Por isso é aviso, não erro: sinaliza atraso do ingestor.
+              arguments:
+                to: source('raw', 'transactions')
+                field: transaction_id
+              config:
+                severity: warn
+
+      - name: settlement_id
+        description: "Repasse que cobriu a transação."
+        data_tests:
+          - not_null

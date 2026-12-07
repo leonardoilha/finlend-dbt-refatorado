@@ -1,0 +1,57 @@
+version: 2
+
+models:
+  - name: stg_transactions__status_events
+    description: >
+      Grão: uma linha por entrega de evento de status em raw.transactions (mesmo grão da
+      fonte, incluindo reentregas e linhas de teste). Limpa tipos, extrai o metadata e marca
+      is_test. Não deduplica: quem consolida é fct_transactions, com agregações idempotentes.
+      Não use este modelo para contar transações.
+    config:
+      meta:
+        llm_hint: "Log de eventos, não transações. Para contar transações use fct_transactions."
+    columns:
+      - name: transaction_id
+        description: "Identificador da transação. Repete a cada evento."
+        data_tests:
+          - not_null
+
+      - name: status
+        description: "Status do evento, em minúsculas."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [authorized, captured, refunded, chargeback, failed, test]
+
+      - name: status_rank
+        description: "Precedência do status, usada só como desempate quando dois eventos têm o mesmo updated_at."
+
+      - name: payment_method
+        description: "Meio de pagamento, em minúsculas."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [pix, credit_card, debit_card, boleto]
+
+      - name: status_changed_at_utc
+        description: "updated_at da fonte: quando o status mudou (UTC). Ordena os eventos."
+        data_tests:
+          - not_null
+          - not_before:
+              arguments:
+                other_column: created_at_utc
+
+      - name: amount_cents
+        description: "Valor original da transação, em centavos."
+        data_tests:
+          - not_null
+          - non_negative
+
+      - name: is_test
+        description: "Verdadeiro para linhas de teste do adquirente. Excluídas do fato."
+
+      - name: _ingested_at
+        description: "Quando a linha chegou ao warehouse (UTC). Marca d'água incremental."
+        data_tests:
+          - not_null

@@ -1,0 +1,23 @@
+version: 2
+
+models:
+  - name: stg_merchants
+    description: "Grão: um merchant (estado atual). Renomeia id para merchant_id e limpa espaços dos nomes."
+    columns:
+      - name: merchant_id
+        description: "Chave do merchant."
+        data_tests:
+          - unique
+          - not_null
+
+      - name: trade_name
+        description: "Nome fantasia atual. Pode mudar entre cargas."
+
+      - name: legal_name
+        description: "Razão social."
+
+      - name: mcc_code
+        description: "Merchant Category Code (ramo de atividade)."
+
+      - name: merchant_updated_at_utc
+        description: "Última atualização do cadastro (UTC)."

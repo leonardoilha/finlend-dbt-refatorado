@@ -1,0 +1,37 @@
+# CI do projeto: dbt build sobre o lote 1 + prova da invariante incremental (docs/adr/0009).
+# Roda inteiro em DuckDB, sem segredos nem conta em nuvem.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  dbt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DBT_PROFILES_DIR: .
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependências
+        run: pip install -r requirements.txt
+
+      - name: dbt build sobre o lote 1
+        run: |
+          python scripts/carregar_lote.py 1
+          dbt build --exclude tag:legacy
+
+      - name: Prova da invariante (incremental == full refresh)
+        run: python scripts/provar_invariante.py

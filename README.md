@@ -9,7 +9,7 @@ enunciado ([`legacy/`](legacy/)) e entrega:
 | 2. Refatoração + testes | `models/`, `tests/` e a [seção abaixo](#parte-2--refatoração-seletiva) |
 | 3. Camada semântica | [`semantic/`](semantic/), [`SEMANTIC_NOTES.md`](SEMANTIC_NOTES.md), [`resultados/`](resultados/) |
 | 4. Incremental | [`models/marts/fct_transactions.sql`](models/marts/fct_transactions.sql), [`scripts/provar_invariante.py`](scripts/provar_invariante.py) e a [seção abaixo](#parte-4--near-real-time) |
-| 5. Decisões | [seção abaixo](#parte-5--decisões) |
+| 5. Decisões | [seção abaixo](#parte-5--decisões), [ADRs](docs/adr/README.md) e [mapa de decisões por etapa](docs/roadmap_decisoes.md) |
 | 6. Extra: custo | [seção abaixo](#parte-6-extra--por-que-a-conta-do-bigquery-triplicou) |
 
 ## Como rodar
@@ -65,6 +65,12 @@ semantic/ (MetricFlow) sobre fct_transactions, fct_settlements, dim_merchants, r
 Convenções: valores em centavos inteiros são a fonte da verdade, e reais ficam em
 `DECIMAL(18,2)`. Colunas `*_utc` vêm da fonte, `*_brt` estão no horário de Brasília. Colunas
 `_` são técnicas.
+
+Estilo de código: segue o [academy-dbt](https://github.com/leonardoilha-indicium/academy-dbt)
+(CTEs com vírgula à esquerda, uma CTE por `ref`/`source`, `final` no fim, joins sem alias
+curto, um `.yml` por modelo, `data_tests`). Detalhes e exceções no
+[ADR-0002](docs/adr/0002-codestyle-academy-dbt.md). A CI roda `dbt build` e a prova da
+invariante em cada PR ([ADR-0009](docs/adr/0009-ci-com-prova-da-invariante.md)).
 
 ---
 
@@ -127,7 +133,7 @@ resultado, armadilhas e lacunas. Resumo dos resultados sobre o lote 1 (agora = 2
 | 4. Estornos hoje até agora | 3 (provisório; chega a 5 depois do lote 2) |
 | 5. Clientes únicos no trimestre | 1.483 no total; de 75 a 116 por merchant (não somar) |
 
-Os `_marts.yml` e `_staging.yml` trazem descrições e `meta` (`grain`, `timezone`,
+Os YAMLs de cada modelo (um `.yml` por modelo, ao lado do `.sql`) trazem descrições e `meta` (`grain`, `timezone`,
 `primary_time_dimension`, `llm_hint`, `pii`) pensados para o LLM escolher a coluna e o
 filtro certos.
 
@@ -281,6 +287,11 @@ incompletos.
 ---
 
 ## Parte 5 — Decisões
+
+As decisões abaixo estão detalhadas em [ADRs](docs/adr/README.md) (contexto, alternativas
+descartadas, critério de sucesso, definition of done e plano de execução). O
+[mapa de decisões](docs/roadmap_decisoes.md) mostra, etapa por etapa, o que foi escolhido, o
+que foi descartado e o que ainda precisa ser decidido.
 
 ### Processo
 

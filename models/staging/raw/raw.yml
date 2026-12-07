@@ -9,8 +9,10 @@ sources:
     loaded_at_field: _ingested_at
     freshness:
       # Receita do dia é atualizada a cada 15 minutos: acima de 1h sem dados é alerta.
+      # Ver docs/adr/0008-orquestracao-e-slo-de-15-minutos.md.
       warn_after: {count: 1, period: hour}
       error_after: {count: 6, period: hour}
+
     tables:
       - name: transactions
         description: >
@@ -22,24 +24,39 @@ sources:
         columns:
           - name: transaction_id
             description: "Identificador da transação. Repete a cada mudança de status."
-            tests: [not_null]
+            data_tests:
+              - not_null
+
           - name: merchant_id
-            tests: [not_null]
+            description: "Merchant dono da transação."
+            data_tests:
+              - not_null
+
           - name: customer_id
+            description: "Cliente pagador."
+
           - name: amount_cents
             description: "Valor original da transação, em centavos. Não muda entre versões."
+
           - name: status
-            tests:
+            description: "Status do evento: authorized, captured, refunded, chargeback, failed ou test."
+            data_tests:
               - accepted_values:
                   arguments:
                     values: [authorized, captured, refunded, chargeback, failed, test]
+
           - name: payment_method
+            description: "Meio de pagamento: pix, credit_card, debit_card ou boleto."
+
           - name: created_at
             description: "Criação da transação (UTC). Igual em todas as versões."
+
           - name: updated_at
             description: "Momento da mudança de status (UTC). Define a ordem dos eventos."
+
           - name: metadata
             description: "Payload bruto do adquirente (acquirer, nsu, card_brand, installments)."
+
           - name: _ingested_at
             description: "Quando a linha chegou ao warehouse (UTC). Base da marca d'água incremental."
 
@@ -49,7 +66,10 @@ sources:
         freshness: null
         columns:
           - name: id
-            tests: [unique, not_null]
+            description: "Identificador do merchant."
+            data_tests:
+              - unique
+              - not_null
 
       - name: settlements
         description: "Uma linha por repasse ao merchant. Append."
@@ -58,11 +78,18 @@ sources:
           error_after: {count: 54, period: hour}
         columns:
           - name: settlement_id
-            tests: [not_null]
+            description: "Identificador do repasse."
+            data_tests:
+              - not_null
+
           - name: transaction_ids
             description: "Array com as transações cobertas pelo repasse."
+
           - name: fee_amount_cents
             description: "Taxa retida pela FinLend no repasse INTEIRO (não por transação)."
+
           - name: settlement_date
+            description: "Data do repasse (data de negócio)."
+
           - name: paid_at
             description: "Nulo enquanto o repasse não foi pago."

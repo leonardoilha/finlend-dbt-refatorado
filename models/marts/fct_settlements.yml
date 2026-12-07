@@ -1,0 +1,56 @@
+version: 2
+
+models:
+  - name: fct_settlements
+    description: >
+      Grão: um repasse (settlement_id). Fonte única da receita de taxas da FinLend
+      (fee_amount_*), reconhecida na settlement_date. A taxa é do repasse inteiro: nunca
+      some taxa a partir de linhas de transação.
+    config:
+      meta:
+        grain: settlement_id
+        primary_time_dimension: settlement_date
+        llm_hint: "'Quanto a FinLend faturou em taxas' = soma de fee_amount_brl por settlement_date."
+    columns:
+      - name: settlement_id
+        description: "Chave primária. Identificador do repasse."
+        data_tests:
+          - unique
+          - not_null
+
+      - name: merchant_id
+        description: "Merchant que recebe o repasse."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_merchants')
+                field: merchant_id
+
+      - name: settlement_date
+        description: "Data do repasse (já é data de negócio; assumida em horário de Brasília)."
+        data_tests:
+          - not_null
+
+      - name: is_paid
+        description: "Falso enquanto paid_at é nulo (repasse agendado, ainda não pago)."
+
+      - name: fee_amount_cents
+        description: "Taxa retida pela FinLend no repasse inteiro, em centavos."
+        data_tests:
+          - not_null
+          - non_negative
+
+      - name: fee_amount_brl
+        description: "Taxa em reais (DECIMAL). Receita da FinLend."
+
+      - name: gross_amount_cents
+        description: "Valor bruto do repasse, em centavos."
+        data_tests:
+          - not_null
+          - non_negative
+
+      - name: net_amount_cents
+        description: "Valor líquido pago ao merchant (bruto - taxa), em centavos."
+        data_tests:
+          - not_null

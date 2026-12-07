@@ -1,0 +1,28 @@
+version: 2
+
+models:
+  - name: dim_merchants
+    description: >
+      Grão: um merchant, estado atual (SCD tipo 1). trade_name pode mudar entre cargas;
+      filtre merchants por merchant_id quando possível.
+    config:
+      meta:
+        grain: merchant_id
+        llm_hint: "Para achar o merchant X pelo nome, use ILIKE em trade_name e confirme o merchant_id."
+    columns:
+      - name: merchant_id
+        description: "Chave primária do merchant."
+        data_tests:
+          - unique
+          - not_null
+
+      - name: trade_name
+        description: "Nome fantasia atual. Pode mudar (ex.: 'Mercado Bom Preco' -> 'Mercado Bom Preco Express')."
+        data_tests:
+          - not_null
+
+      - name: legal_name
+        description: "Razão social."
+
+      - name: mcc_code
+        description: "Merchant Category Code (ramo de atividade)."
