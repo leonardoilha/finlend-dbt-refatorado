@@ -146,7 +146,7 @@ with
             -- vendas desfeitas antes ou depois do repasse. Soma por repasse <= taxa do repasse.
             , case
                 when reversed_date_brt <> settlement_date
-                    then {{ safe_divide('amount_cents * settlement_fee_amount_cents', 'settlement_gross_amount_cents') }} / 100
+                    then cast({{ safe_divide('amount_cents * settlement_fee_amount_cents', 'settlement_gross_amount_cents') }} / 100 as {{ estimate_decimal_type() }})
                 else 0
             end as fee_at_risk_brl
 
