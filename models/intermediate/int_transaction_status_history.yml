@@ -1,0 +1,71 @@
+version: 2
+
+models:
+  - name: int_transaction_status_history
+    description: >
+      Grão: um intervalo de status por transação, uma linha por (transaction_id, status,
+      valid_from_utc). Reentregas deduplicadas; exclui teste. valid_from é o updated_at do
+      evento e valid_to é o updated_at do evento seguinte (nulo na linha atual), em intervalo
+      meio aberto [valid_from, valid_to). Responde "qual era o status no instante X" e
+      "quanto tempo a transação ficou em cada status". Tempos em UTC; guarda o estado do
+      incremental (ADR-0012). Uso interno: os consumidores leem fct_transaction_status_history
+      (ADR-0019).
+    config:
+      meta:
+        owner: analytics-engineering
+        grain: "transaction_id, status, valid_from_utc"
+        timezone: UTC
+    columns:
+      - name: status_interval_id
+        description: "Chave do intervalo: hash (md5) de transaction_id, status e valid_from_utc, via macros cross-database do dbt."
+        data_tests:
+          - unique
+          - not_null
+
+      - name: transaction_id
+        description: "Transação. Repete uma vez por status pelo qual passou."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('int_transactions')
+                field: transaction_id
+
+      - name: merchant_id
+        description: "Merchant dono da transação."
+        data_tests:
+          - not_null
+
+      - name: status_sequence
+        description: "Posição do status na vida da transação (1 = primeiro evento)."
+        data_tests:
+          - not_null
+
+      - name: status
+        description: "Status vigente no intervalo."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [authorized, captured, refunded, chargeback, failed]
+
+      - name: valid_from_utc
+        description: "Início do intervalo (inclusive): updated_at do evento, em UTC."
+        data_tests:
+          - not_null
+
+      - name: valid_to_utc
+        description: "Fim do intervalo (exclusivo): updated_at do próximo evento, em UTC. Nulo na linha atual."
+
+      - name: is_current
+        description: "Verdadeiro na linha do status atual (valid_to nulo)."
+        data_tests:
+          - not_null
+
+      - name: _first_ingested_at
+        description: "Primeira chegada do evento ao warehouse (UTC)."
+
+      - name: _last_ingested_at
+        description: "Última chegada do evento (reentregas incluídas). Marca d'água incremental."
+        data_tests:
+          - not_null

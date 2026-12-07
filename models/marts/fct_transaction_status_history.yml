@@ -4,13 +4,14 @@ models:
   - name: fct_transaction_status_history
     description: >
       Grão: um intervalo de status por transação, uma linha por (transaction_id, status,
-      valid_from_utc). Reentregas deduplicadas; exclui teste. valid_from é o updated_at do
+      valid_from). Reentregas deduplicadas; exclui teste. valid_from é o updated_at do
       evento e valid_to é o updated_at do evento seguinte (nulo na linha atual), em intervalo
       meio aberto [valid_from, valid_to). Responde "qual era o status no instante X" e
-      "quanto tempo a transação ficou em cada status". Incremental (ver ADR-0012).
+      "quanto tempo a transação ficou em cada status". Tradução de
+      int_transaction_status_history para Brasília; incremental (ADR-0012, ADR-0019).
     config:
       meta:
-        grain: "transaction_id, status, valid_from_utc"
+        grain: status_interval_id
         timezone: America/Sao_Paulo
         llm_hint: >
           Para o status em um instante X use valid_from_brt <= X and (valid_to_brt > X or
@@ -50,19 +51,13 @@ models:
               arguments:
                 values: [authorized, captured, refunded, chargeback, failed]
 
-      - name: valid_from_utc
-        description: "Início do intervalo (inclusive): updated_at do evento, em UTC."
+      - name: valid_from_brt
+        description: "Início do intervalo (inclusive): updated_at do evento, no horário de Brasília."
         data_tests:
           - not_null
 
-      - name: valid_to_utc
-        description: "Fim do intervalo (exclusivo): updated_at do próximo evento, em UTC. Nulo na linha atual."
-
-      - name: valid_from_brt
-        description: "Início do intervalo no horário de Brasília."
-
       - name: valid_to_brt
-        description: "Fim do intervalo no horário de Brasília. Nulo na linha atual."
+        description: "Fim do intervalo (exclusivo): updated_at do próximo evento, no horário de Brasília. Nulo na linha atual."
 
       - name: valid_from_date_brt
         description: "Dia de negócio (Brasília) do início do intervalo. Partição no BigQuery."

@@ -26,3 +26,6 @@ models:
 
       - name: mcc_code
         description: "Merchant Category Code (ramo de atividade)."
+
+      - name: merchant_updated_at_brt
+        description: "Última atualização do cadastro, no horário de Brasília."

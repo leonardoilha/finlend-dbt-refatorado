@@ -1,0 +1,32 @@
+version: 2
+
+models:
+  - name: int_merchants
+    description: >
+      Grão: um merchant, estado atual (SCD tipo 1), em UTC. Camada prata: base de
+      dim_merchants (ADR-0019). Uso interno.
+    config:
+      meta:
+        owner: analytics-engineering
+        grain: merchant_id
+        timezone: UTC
+    columns:
+      - name: merchant_id
+        description: "Chave primária do merchant."
+        data_tests:
+          - unique
+          - not_null
+
+      - name: trade_name
+        description: "Nome fantasia atual. Pode mudar entre cargas."
+        data_tests:
+          - not_null
+
+      - name: legal_name
+        description: "Razão social."
+
+      - name: mcc_code
+        description: "Merchant Category Code (ramo de atividade)."
+
+      - name: merchant_updated_at_utc
+        description: "Última atualização do cadastro (UTC)."

@@ -1,6 +1,6 @@
 /*
     Reconciliação semanal do histórico de status: todo evento distinto da fonte
-    (transação, status, updated_at) existe como intervalo em fct_transaction_status_history,
+    (transação, status, updated_at) existe como intervalo em int_transaction_status_history,
     e o histórico não tem intervalo sem evento na fonte.
 
     Mesmo motivo do teste de int_transactions: o histórico também é incremental por
@@ -18,7 +18,7 @@ with
 
     , status_history as (
         select *
-        from {{ ref('fct_transaction_status_history') }}
+        from {{ ref('int_transaction_status_history') }}
     )
 
     , expected as (

@@ -1,0 +1,23 @@
+version: 2
+
+models:
+  - name: int_reference_clock
+    description: >
+      Grão: uma linha. "Agora" do pipeline em UTC (maior _ingested_at de raw.transactions).
+      Base de rpt_reference_dates (ADR-0019). Uso interno.
+    config:
+      meta:
+        owner: analytics-engineering
+        grain: reference_id
+        timezone: UTC
+    columns:
+      - name: reference_id
+        description: "Chave técnica da linha única (sempre 1)."
+        data_tests:
+          - unique
+          - not_null
+
+      - name: as_of_utc
+        description: "Maior _ingested_at de raw.transactions (UTC)."
+        data_tests:
+          - not_null

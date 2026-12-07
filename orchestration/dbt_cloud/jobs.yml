@@ -75,7 +75,7 @@ jobs:
     environment_id: "{{ environment_id }}"
     name: "FinLend - Correção (full refresh da cadeia)"
     execute_steps:
-      - "dbt build --full-refresh --select int_transactions+ fct_transaction_status_history+ --exclude tag:legacy"
+      - "dbt build --full-refresh --select int_transactions+ int_transaction_status_history+ --exclude tag:legacy"
       # Se ainda divergir depois do full refresh, este passo falha e o alerta vai para o canal.
       - "dbt test --select tag:reconciliation --vars '{reconciliation_severity: error}'"
     triggers:

@@ -39,12 +39,15 @@ models:
       columns: true
     staging:
       +schema: staging
+      +tags: ["bronze"]
       +materialized: view
     intermediate:
       +schema: intermediate
+      +tags: ["silver"]
       +materialized: view
     marts:
       +schema: marts
+      +tags: ["gold"]
       +materialized: table
     utils:
       +schema: utils

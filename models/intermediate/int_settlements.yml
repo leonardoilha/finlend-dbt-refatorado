@@ -1,0 +1,60 @@
+version: 2
+
+models:
+  - name: int_settlements
+    description: >
+      Grão: um repasse (settlement_id), em UTC e centavos. Camada prata: base de
+      fct_settlements (ADR-0019). Uso interno; a receita de taxas é lida em fct_settlements.
+    config:
+      meta:
+        owner: analytics-engineering
+        grain: settlement_id
+        timezone: UTC
+    columns:
+      - name: settlement_id
+        description: "Chave primária. Identificador do repasse."
+        data_tests:
+          - unique
+          - not_null
+
+      - name: merchant_id
+        description: "Merchant que recebe o repasse."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('int_merchants')
+                field: merchant_id
+
+      - name: settlement_date
+        description: "Data do repasse (data de negócio; assumida em horário de Brasília)."
+        data_tests:
+          - not_null
+
+      - name: paid_at_utc
+        description: "Pagamento ao merchant (UTC). Nulo enquanto não pago."
+
+      - name: is_paid
+        description: "Falso enquanto paid_at_utc é nulo (repasse agendado, ainda não pago)."
+        data_tests:
+          - not_null
+
+      - name: fee_amount_cents
+        description: "Taxa retida pela FinLend no repasse inteiro, em centavos."
+        data_tests:
+          - not_null
+          - non_negative
+
+      - name: gross_amount_cents
+        description: "Valor bruto do repasse, em centavos."
+        data_tests:
+          - not_null
+          - non_negative
+
+      - name: net_amount_cents
+        description: "Valor líquido pago ao merchant (bruto - taxa), em centavos."
+        data_tests:
+          - not_null
+
+      - name: _ingested_at
+        description: "Chegada do repasse ao warehouse (UTC)."

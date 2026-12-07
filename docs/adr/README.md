@@ -27,3 +27,4 @@ não se edita: mudar de ideia gera um ADR novo que o substitui.
 | [0016](0016-reconciliacao-diaria-do-incremental.md) | Reconciliação diária do incremental com full refresh condicional | Partes 4 e 6 | Aceita |
 | [0017](0017-chargeback-duas-regras-e-agente-pergunta.md) | Taxa de chargeback com duas regras, e o agente pergunta qual usar | Parte 3 | Aceita |
 | [0018](0018-orquestracao-dbt-cloud-e-slo.md) | Orquestração na dbt Cloud, SLO separado do ingestor e MERGE limitado a 35 dias | Partes 4 e 6 | Aceita |
+| [0019](0019-arquitetura-medalhao.md) | Arquitetura medalhão: todo mart lê da intermediate | Partes 2 e 4 | Aceita |

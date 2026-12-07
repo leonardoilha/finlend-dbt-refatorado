@@ -4,22 +4,17 @@
     O agente consulta esta tabela (via camada semântica) antes de traduzir "hoje",
     "última semana", "último mês" e "este trimestre" em datas explícitas.
     Ver docs/adr/0005-datas-de-negocio-em-brasilia.md.
+    Camada ouro (ADR-0019): o "agora" em UTC vem de int_reference_clock.
 */
 with
-    transactions as (
-        select _ingested_at
-        from {{ source('raw', 'transactions') }}
-    )
-
-    , as_of as (
-        select max(_ingested_at) as as_of_utc
-        from transactions
+    as_of as (
+        select as_of_utc
+        from {{ ref('int_reference_clock') }}
     )
 
     , local_time as (
         select
-            as_of_utc
-            , {{ to_business_tz('as_of_utc') }} as as_of_brt
+            {{ to_business_tz('as_of_utc') }} as as_of_brt
             , {{ to_business_date('as_of_utc') }} as today_brt
         from as_of
     )
@@ -27,7 +22,6 @@ with
     , final as (
         select
             1 as reference_id
-            , as_of_utc
             , as_of_brt
             , today_brt
             -- semana: segunda a domingo; "última semana" = semana completa anterior
