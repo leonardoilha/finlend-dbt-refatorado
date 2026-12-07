@@ -20,10 +20,13 @@ pip install -r requirements.txt
 export DBT_PROFILES_DIR=.
 
 python scripts/carregar_lote.py 1        # carrega o lote 1 no schema raw (finlend.duckdb)
-dbt build                                # 10 modelos + 68 testes (esperado: 1 aviso, ver abaixo)
+dbt build                                # 11 modelos + 84 testes (esperado: 1 aviso, ver abaixo)
 
 ./scripts/perguntas_semanticas.sh        # Parte 3: as 5 perguntas no MetricFlow -> resultados/
 python scripts/provar_invariante.py      # Parte 4: incremental == full refresh (sai 1 se diferente)
+
+# Opcional, em outro ambiente: SQL compilado para BigQuery é válido (sem conexão)
+# pip install -r requirements-bigquery.txt && python scripts/validar_bigquery.py
 
 # Opcional: medir o legado (Parte 1)
 dbt run -s tag:legacy --vars '{enable_legacy: true}'
@@ -32,7 +35,7 @@ python scripts/demonstrar_nao_determinismo.py
 
 Versões testadas: dbt-core 1.12.8, dbt-duckdb 1.11.1, dbt-metricflow 0.16.0, DuckDB 2.0.
 
-O `dbt build` sobre o lote 1 roda 10 modelos e 68 testes, com 67 testes ok e **1 aviso intencional**: 17
+O `dbt build` sobre o lote 1 roda 11 modelos e 84 testes, com 83 testes ok e **1 aviso intencional**: 17
 transações aparecem em repasses do lote 1 mas só chegam no lote 2. O teste de
 relacionamento tem severidade `warn` porque isso é atraso do ingestor, não erro do modelo.
 Depois do lote 2 o aviso some.
@@ -45,6 +48,7 @@ raw.transactions ─> stg_transactions__status_events ─┐
 raw.settlements ──> stg_settlements ─> stg_settlement_transactions ─┘                    ├─> merchant_summary
                           └──────────> fct_settlements ──────────────────────────────────┤
 raw.merchants ────> stg_merchants ───> dim_merchants ────────────────────────────────────┘
+raw.transactions ─> stg_transactions__status_events ─> fct_transaction_status_history (incremental, valid_from/valid_to)
 raw.transactions ─> rpt_reference_dates (o "agora" oficial)
                     metricflow_time_spine
 semantic/ (MetricFlow) sobre fct_transactions, fct_settlements, dim_merchants, rpt_reference_dates
@@ -60,6 +64,7 @@ semantic/ (MetricFlow) sobre fct_transactions, fct_settlements, dim_merchants, r
 | `fct_settlements` | um repasse | table |
 | `dim_merchants` | um merchant, estado atual | table |
 | `merchant_summary` | um merchant, histórico completo | table |
+| `fct_transaction_status_history` | um intervalo de status por transação (`valid_from`, `valid_to`) | **incremental** |
 | `rpt_reference_dates` | uma linha | table |
 
 Convenções: valores em centavos inteiros são a fonte da verdade, e reais ficam em
@@ -202,7 +207,7 @@ python scripts/provar_invariante.py
 
 O script monta dois bancos independentes: (A) lote 1 → build → lote 2 → build incremental
 → build de novo sem dados novos; (B) lote 1 + lote 2 → `build --full-refresh`. Depois
-compara as quatro tabelas de marts linha a linha (`EXCEPT ALL` nos dois sentidos). Saída
+compara as cinco tabelas de marts linha a linha (`EXCEPT ALL` nos dois sentidos). Saída
 real:
 
 ```
@@ -210,6 +215,7 @@ real:
   marts.fct_settlements      A=  3023  B=  3023  só_A=   0  só_B=   0  OK
   marts.dim_merchants        A=    20  B=    20  só_A=   0  só_B=   0  OK
   marts.merchant_summary     A=    20  B=    20  só_A=   0  só_B=   0  OK
+  marts.fct_transaction_status_history A= 16332  B= 16332  só_A=   0  só_B=   0  OK
 
 fct_transactions: 7743 linhas após lote 1 -> 8058 após lote 2
 Transações tocadas pelo lote 2 (novas, alteradas ou com repasse novo): 426
@@ -233,10 +239,21 @@ fct_transactions   PARTITION BY created_date_brt    CLUSTER BY merchant_id, paym
 fct_settlements    PARTITION BY settlement_date     CLUSTER BY merchant_id
 ```
 
-Esses configs já estão nos modelos, condicionados a `target.type == 'bigquery'`. Diferenças
-de dialeto: `DATETIME(ts, 'America/Sao_Paulo')` no lugar de `AT TIME ZONE` (já na macro
-`to_business_tz`), `ARRAY_AGG(status ORDER BY updated_at DESC, rank DESC LIMIT 1)[OFFSET(0)]`
-no lugar de `arg_max`, `UNNEST` na ponte e `NUMERIC` no lugar de `DECIMAL(18,2)`.
+Esses configs já estão nos modelos, condicionados a `target.type == 'bigquery'`. Além disso,
+**o mesmo código compila para os dois bancos**: cada diferença de dialeto é uma macro com
+`adapter.dispatch` (tabela completa no [ADR-0013](docs/adr/0013-escopo-de-compatibilidade-com-bigquery.md)).
+As principais: `DATETIME(ts, 'America/Sao_Paulo')` no lugar de `AT TIME ZONE` (`to_business_tz`),
+`TIMESTAMP_SUB(ts, INTERVAL 3 HOUR)` na marca d'água (`subtract_hours`),
+`ARRAY_AGG(status ORDER BY updated_at DESC, rank DESC LIMIT 1)[SAFE_OFFSET(0)]` no lugar de
+`arg_max` (`arg_max_by`), `CROSS JOIN UNNEST` na ponte e `NUMERIC` no lugar de `DECIMAL(18,2)`.
+
+**Pegadinha que muda número sem dar erro:** no BigQuery, `DATE_TRUNC(d, WEEK)` começa a semana
+no **domingo**. A macro `period_start` usa `WEEK(MONDAY)`; com a tradução literal, a "última
+semana" do lote 1 viraria 08 a 14/11 em vez de 09 a 15/11, e a pergunta 3 daria outro valor.
+
+Como não há BigQuery no desafio, `scripts/validar_bigquery.py` compila o projeto para o
+adaptador bigquery sem conexão e confere o SQL gerado (parser do sqlglot no dialeto BigQuery e
+lista de funções só do DuckDB). Roda na CI. É validação de sintaxe, não de execução.
 
 **Quanto cada execução escanearia.** O lote 1 é pequeno demais para medir, então estimo com
 um cenário ilustrativo de **1 milhão de transações por dia** (cerca de 2 eventos por

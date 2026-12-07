@@ -35,3 +35,23 @@ jobs:
 
       - name: Prova da invariante (incremental == full refresh)
         run: python scripts/provar_invariante.py
+
+  bigquery:
+    # Compila o projeto para BigQuery sem conexão e valida sintaxe e dialeto (docs/adr/0013).
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dbt-bigquery e sqlglot
+        run: pip install -r requirements-bigquery.txt
+
+      - name: Validar SQL compilado para BigQuery
+        run: python scripts/validar_bigquery.py

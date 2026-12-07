@@ -20,3 +20,5 @@ não se edita: mudar de ideia gera um ADR novo que o substitui.
 | [0009](0009-ci-com-prova-da-invariante.md) | CI com `dbt build` e prova da invariante em cada PR | transversal | Aceita |
 | [0010](0010-historico-de-merchants.md) | Merchants como SCD 1 agora, snapshot (SCD 2) depois | Partes 2 e 4 | Aceita / Proposta |
 | [0011](0011-prefixos-de-coluna.md) | Não adotar agora os prefixos de tipo nas colunas | transversal | Rejeitada |
+| [0012](0012-historico-de-status-com-valid-from-valid-to.md) | Histórico de status da transação com `valid_from` e `valid_to` | Partes 2 e 4 | Aceita |
+| [0013](0013-escopo-de-compatibilidade-com-bigquery.md) | Mesmo código para DuckDB e BigQuery, com macros de dialeto | transversal | Aceita |

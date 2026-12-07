@@ -1,0 +1,4 @@
+# Só para scripts/validar_bigquery.py (ambiente separado do DuckDB).
+dbt-core==1.12.8
+dbt-bigquery==1.12.5
+sqlglot==30.38.0

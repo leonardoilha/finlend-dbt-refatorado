@@ -24,9 +24,9 @@ with
             , lower(payment_method) as payment_method
             , created_at as created_at_utc
             , updated_at as status_changed_at_utc
-            , json_extract_string(metadata, '$.acquirer') as acquirer
-            , json_extract_string(metadata, '$.card_brand') as card_brand
-            , cast(json_extract_string(metadata, '$.installments') as integer) as installments
+            , {{ json_text('metadata', '$.acquirer') }} as acquirer
+            , {{ json_text('metadata', '$.card_brand') }} as card_brand
+            , cast({{ json_text('metadata', '$.installments') }} as integer) as installments
             , lower(status) = 'test' as is_test
             , _ingested_at
         from source

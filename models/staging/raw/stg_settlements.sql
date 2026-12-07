@@ -25,7 +25,7 @@ with
             settlement_id
             , merchant_id
             , transaction_ids
-            , len(transaction_ids) as transaction_count
+            , {{ array_size('transaction_ids') }} as transaction_count
             , gross_amount_cents
             , fee_amount_cents
             , net_amount_cents

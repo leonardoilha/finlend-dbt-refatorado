@@ -21,13 +21,13 @@ with
     , transactions_by_merchant as (
         select
             merchant_id
-            , count(*) filter (where is_captured) as captured_transactions
+            , count(case when is_captured then 1 end) as captured_transactions
             , sum(captured_amount_cents) as captured_amount_cents
             , sum(net_amount_cents) as net_amount_cents
-            , count(*) filter (where is_refunded) as refunds
-            , count(*) filter (where is_chargeback) as chargebacks
-            , min(created_date_brt) filter (where is_captured) as first_transaction_date_brt
-            , max(created_date_brt) filter (where is_captured) as last_transaction_date_brt
+            , count(case when is_refunded then 1 end) as refunds
+            , count(case when is_chargeback then 1 end) as chargebacks
+            , min(case when is_captured then created_date_brt end) as first_transaction_date_brt
+            , max(case when is_captured then created_date_brt end) as last_transaction_date_brt
         from transactions
         group by merchant_id
     )
@@ -52,8 +52,7 @@ with
             , coalesce(transactions_by_merchant.refunds, 0) as refunds
             , coalesce(transactions_by_merchant.chargebacks, 0) as chargebacks
             , round(
-                coalesce(transactions_by_merchant.chargebacks, 0)::double
-                / nullif(transactions_by_merchant.captured_transactions, 0)
+                {{ safe_divide('coalesce(transactions_by_merchant.chargebacks, 0)', 'transactions_by_merchant.captured_transactions') }}
                 , 4
             ) as chargeback_rate
             , transactions_by_merchant.first_transaction_date_brt
