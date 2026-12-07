@@ -9,6 +9,9 @@
     duplicação de transações no fato, inclusive após cargas incrementais.
     Ver docs/adr/0003-grao-e-status-atual-por-updated-at.md.
 */
+-- full_scan: varre o fato inteiro; fica fora da execução de 15 min (ADR-0018).
+{{ config(tags=['full_scan']) }}
+
 with
     status_events as (
         select *

@@ -5,6 +5,7 @@
 2. Se algum teste devolver linhas, faz o full refresh SÓ da cadeia afetada:
        reconcile_int_transactions_with_source   -> int_transactions+
        reconcile_status_history_with_source     -> fct_transaction_status_history+
+       reconcile_fct_transactions_with_int      -> fct_transactions+
 3. Roda os testes de novo para confirmar que zerou.
 
 Sai com 0 se terminar reconciliado (com ou sem correção) e 1 se ainda houver divergência.
@@ -33,6 +34,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 CORRECOES = {
     "reconcile_int_transactions_with_source": "int_transactions+",
     "reconcile_status_history_with_source": "fct_transaction_status_history+",
+    "reconcile_fct_transactions_with_int": "fct_transactions+",
 }
 
 
@@ -66,7 +68,10 @@ def main() -> None:
 
     print("1) Reconciliação")
     antes = testar()
-    afetados = sorted(CORRECOES[t] for t, n in antes.items() if n > 0 and t in CORRECOES)
+    afetados = sorted({CORRECOES[t] for t, n in antes.items() if n > 0 and t in CORRECOES})
+    # int_transactions+ já inclui fct_transactions+.
+    if "int_transactions+" in afetados and "fct_transactions+" in afetados:
+        afetados.remove("fct_transactions+")
 
     if not afetados:
         print("\nRECONCILIADO: estado incremental igual ao recálculo da fonte. Nada a fazer.")

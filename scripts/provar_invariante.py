@@ -7,6 +7,9 @@ Monta dois bancos DuckDB independentes:
   A (incremental):  carrega lote 1 -> dbt build -> carrega lote 2 -> dbt build (incremental)
                     -> dbt build de novo sem dados novos (idempotência)
   B (full refresh): carrega lote 1 -> carrega lote 2 -> dbt build --full-refresh
+  C (produção, ADR-0018): carrega lote 1 -> dbt build -> carrega lote 2
+                    -> execução de 15 min (limit_merge_days, sem testes full_scan)
+                    -> execução diária (sem limite, lookback cobrindo o intervalo)
 
 Depois compara, linha a linha (EXCEPT ALL nos dois sentidos), todas as tabelas de marts.
 Sai com código 1 se houver qualquer diferença.
@@ -61,12 +64,12 @@ def achar_dbt() -> str:
     return shutil.which("dbt") or "dbt"
 
 
-def dbt(args: list[str], db: Path) -> None:
+def dbt(args: list[str], db: Path, excluir: tuple[str, ...] = ()) -> None:
     # --exclude tag:legacy por segurança; os testes rodam junto (build).
     # --target-path separado: não sobrescreve target/ do projeto (o MetricFlow lê o
     # semantic_manifest.json de lá e passaria a apontar para os bancos temporários).
     rodar(
-        [achar_dbt(), *args, "--exclude", "tag:legacy", "--quiet", "--target-path", str(PASTA / "target")],
+        [achar_dbt(), *args, "--exclude", "tag:legacy", *excluir, "--quiet", "--target-path", str(PASTA / "target")],
         db,
     )
 
@@ -88,6 +91,7 @@ def main() -> None:
     shutil.rmtree(PASTA, ignore_errors=True)
     PASTA.mkdir()
     db_a, db_b = PASTA / "incremental.duckdb", PASTA / "full_refresh.duckdb"
+    db_c = PASTA / "producao.duckdb"
 
     print("A) incremental")
     carregar(1, db_a)
@@ -104,6 +108,28 @@ def main() -> None:
     carregar(2, db_b)
     dbt(["build", "--full-refresh"], db_b)
 
+    print("C) produção: execução de 15 min com limite de partições + execução diária")
+    carregar(1, db_c)
+    dbt(["build"], db_c)
+    carregar(2, db_c)
+    # "Hoje" fixo no fim do lote 2. Em produção o limite é 35 dias, mas nenhuma transação do
+    # lote 2 com mais de 35 dias recebe mudança; a simulação usa 10 dias para exercitar o
+    # caminho do adiamento. O lote 2 cobre ~5 dias de ingestão, então a "diária" da simulação
+    # usa lookback de 7 dias (em produção, 27h: 24h entre diárias + 3h de margem).
+    limite = '{"limit_merge_days": 10, "business_today": "2026-11-25"}'
+    dbt(["build", "--vars", limite], db_c, excluir=("tag:full_scan",))
+    con_c = duckdb.connect(str(db_c), read_only=True)
+    adiadas = con_c.execute(
+        """
+        select count(*) from intermediate.int_transactions i
+        left join marts.fct_transactions f using (transaction_id)
+        where f.transaction_id is null or f._last_ingested_at <> i._last_ingested_at
+            or coalesce(f.settlement_id, '') <> coalesce(i.settlement_id, '')
+        """
+    ).fetchone()[0]
+    con_c.close()
+    dbt(["build", "--vars", '{"incremental_lookback_hours": 168}'], db_c)
+
     print("\nComparação (linhas só em A / só em B):")
     con = duckdb.connect()
     con.execute(f"attach '{db_a}' as a (read_only)")
@@ -117,6 +143,16 @@ def main() -> None:
         status = "OK" if so_a == so_b == 0 and n_a == n_b else "DIFERENTE"
         ok &= status == "OK"
         print(f"  {t:<34} A={n_a:>6}  B={n_b:>6}  só_A={so_a:>4}  só_B={so_b:>4}  {status}")
+
+    print("\nComparação C (produção) x B (full refresh):")
+    con.execute(f"attach '{db_c}' as c (read_only)")
+    for t in TABELAS:
+        so_c = con.execute(f"select count(*) from (select * from c.{t} except all select * from b.{t})").fetchone()[0]
+        so_b = con.execute(f"select count(*) from (select * from b.{t} except all select * from c.{t})").fetchone()[0]
+        status = "OK" if so_c == so_b == 0 else "DIFERENTE"
+        ok &= status == "OK"
+        print(f"  {t:<34} só_C={so_c:>4}  só_B={so_b:>4}  {status}")
+    print(f"Transações adiadas pela execução de 15 min (limite de 10 dias na simulação) e aplicadas pela diária: {adiadas}")
 
     # Quantas transações o incremental reescreveu (as afetadas pelo lote 2).
     reescritas = con.execute(

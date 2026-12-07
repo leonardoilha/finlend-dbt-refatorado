@@ -20,11 +20,12 @@ pip install -r requirements.txt
 export DBT_PROFILES_DIR=.
 
 python scripts/carregar_lote.py 1        # carrega o lote 1 no schema raw (finlend.duckdb)
-dbt build                                # 12 modelos + 102 testes (esperado: 2 avisos, ver abaixo)
+dbt build                                # 12 modelos + 103 testes (esperado: 2 avisos, ver abaixo)
 
 ./scripts/perguntas_semanticas.sh        # Parte 3: as 5 perguntas no MetricFlow -> resultados/
 python scripts/provar_invariante.py      # Parte 4: incremental == full refresh (sai 1 se diferente)
 python scripts/demonstrar_reconciliacao.py  # Parte 4: linha perdida é acusada e corrigida (ADR-0016)
+python scripts/medir_slo.py --runs target/run_results.json --db finlend.duckdb  # SLO (ADR-0018)
 
 # Opcional, em outro ambiente: SQL compilado para BigQuery é válido (sem conexão)
 # pip install -r requirements-bigquery.txt && python scripts/validar_bigquery.py
@@ -36,7 +37,7 @@ python scripts/demonstrar_nao_determinismo.py
 
 Versões testadas: dbt-core 1.12.8, dbt-duckdb 1.11.1, dbt-metricflow 0.16.0, DuckDB 2.0.
 
-O `dbt build` sobre o lote 1 roda 12 modelos e 102 testes, com 100 testes ok e **2 avisos intencionais**:
+O `dbt build` sobre o lote 1 roda 12 modelos e 103 testes, com 101 testes ok e **2 avisos intencionais**:
 
 - 17 transações aparecem em repasses do lote 1 mas só chegam no lote 2. O teste de
   relacionamento tem severidade `warn` porque isso é atraso do ingestor, não erro do modelo.
@@ -215,10 +216,12 @@ diferentes do full refresh.
 python scripts/provar_invariante.py
 ```
 
-O script monta dois bancos independentes: (A) lote 1 → build → lote 2 → build incremental
-→ build de novo sem dados novos; (B) lote 1 + lote 2 → `build --full-refresh`. Depois
-compara a intermediate e as cinco tabelas de marts linha a linha (`EXCEPT ALL` nos dois sentidos). Saída
-real:
+O script monta três bancos independentes: (A) lote 1 → build → lote 2 → build incremental
+→ build de novo sem dados novos; (B) lote 1 + lote 2 → `build --full-refresh`; (C) o cenário
+de produção do [ADR-0018](docs/adr/0018-orquestracao-dbt-cloud-e-slo.md): lote 1 → build →
+lote 2 → execução de 15 min com limite de partições → execução diária. Depois compara a
+intermediate e as cinco tabelas de marts linha a linha (`EXCEPT ALL` nos dois sentidos), A e C
+contra B. Saída real (trecho de A):
 
 ```
   intermediate.int_transactions      A=  8058  B=  8058  só_A=   0  só_B=   0  OK
@@ -235,7 +238,11 @@ Segunda execução sem dados novos idêntica à anterior: True
 INVARIANTE OK
 ```
 
-Os testes do `dbt build` rodam nos dois bancos, incluindo o teste de status recalculado. O
+No cenário C as 6 tabelas também batem com B. Na simulação o limite é de 10 dias (nenhuma
+transação do lote 2 com mais de 35 dias recebe mudança): a execução de 15 min adia 89
+transações e a diária as aplica.
+
+Os testes do `dbt build` rodam nos três bancos, incluindo o teste de status recalculado. O
 script sai com código 1 se houver diferença, então serve como etapa de CI.
 
 ### Como ficaria no BigQuery
@@ -403,7 +410,7 @@ estava errada ou incompleta e precisei intervir:
    decisões que mais mudam número e hoje são suposições minhas.
 2. **CI:** `dbt build` + `provar_invariante.py` em cada PR, com o slim CI do dbt
    (`state:modified+`).
-3. **Orquestração** da execução de 15 minutos + execução diária ampla com reconciliação,
+3. **Orquestração** na dbt Cloud (jobs de 15 min, diário e correção, já desenhados no ADR-0018),
    com freshness como gate e alerta (esboço na Parte 6).
 4. **Snapshot de merchants (SCD 2)** e testes de anomalia de volume (queda de TPV por
    merchant, pico de chargeback).
@@ -450,16 +457,23 @@ Olhando só o código legado, em ordem de impacto provável:
 - Ainda a fazer: `require_partition_filter = true` no raw, cotas por usuário e labels de
   custo por modelo.
 
-**Orquestração (esboço).** Três jobs no mesmo DAG, com dbt Cloud ou Airflow:
+**Orquestração na dbt Cloud** ([ADR-0018](docs/adr/0018-orquestracao-dbt-cloud-e-slo.md); jobs como código em [`orchestration/dbt_cloud/jobs.yml`](orchestration/dbt_cloud/jobs.yml), desenho em [`orchestration/README.md`](orchestration/README.md)):
 
-- **A cada 15 minutos:** `dbt source freshness`. Se o ingestor está parado, alerta e não
-  roda, porque é melhor mostrar "dados até HH:MM" do que gastar uma execução vazia. Depois,
-  `dbt build -s fct_transactions+ fct_settlements+`. Retry de 2 tentativas com backoff;
-  falha de teste com severidade `error` alerta no canal de dados.
-- **Diário, às 3h:** o mesmo modelo sem o limite de `incremental_predicates`, mais o build
-  completo com todos os testes e `scripts/reconciliar.py` (full refresh só da cadeia
-  afetada, e só se a reconciliação acusar; ADR-0016). A execução de 15 minutos usa
-  `--exclude tag:reconciliation`.
+- **Job "15 min"** (`*/15 * * * *`): `dbt source freshness` (raw parado → alerta e não segue);
+  depois `dbt build --exclude tag:full_scan metricflow_time_spine --vars '{limit_merge_days:
+  35}'` (todo o DAG, inclusive o relógio `rpt_reference_dates`). O MERGE do fato só toca as partições dos últimos 35 dias: o crédito
+  repassa em D+30 e o vínculo chega com 30 ou 31 dias (com 30 dias, 403 repasses esperariam o
+  diário; com 35, nenhum).
+- **Job "Diário 3h"**: `dbt build --vars '{incremental_lookback_hours: 27,
+  reconciliation_severity: error}'`, sem limite de partições e com todos os testes. Relê o que
+  a execução de 15 min adiou.
+- **Job "Correção"**, encadeado quando o diário termina com erro: full refresh de
+  `int_transactions+` e `fct_transaction_status_history+` e reconciliação de novo (o
+  equivalente local é `scripts/reconciliar.py`).
 
-Os jobs compartilham um lock para que a execução de 15 minutos não rode em paralelo com a
-diária, já que as duas fazem MERGE na mesma tabela.
+A dbt Cloud não roda dois jobs do mesmo ambiente ao mesmo tempo, o que serve de lock.
+
+**SLO** (medido por `scripts/medir_slo.py`): execução de 15 min ≤ 15 min e defasagem raw → fato
+≤ 15 min, ambos em 95%; ponta a ponta (evento → agente) ≤ 45 min em 95%, hoje 40,5 min. O
+ingestor sozinho tem p95 de 29 min, por isso rodar o dbt a cada 10 min ganharia só 3,9 min de
+p95 para 50% mais execuções; a meta de 30 min ponta a ponta depende do ingestor.

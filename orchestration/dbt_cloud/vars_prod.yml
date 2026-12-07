@@ -1,0 +1,7 @@
+# Ids da conta FinLend na dbt Cloud (exemplo). Não são segredo; o token (DBT_API_KEY) é.
+# ⚠️ Valores fictícios: trocar pelos ids reais da conta.
+account_id: 12345
+project_id: 67890
+environment_id: 111111        # ambiente de produção (target prod)
+ci_environment_id: 222222     # ambiente de CI (target ci)
+job_id_diario: 0              # preencher depois do primeiro sync (id do job "FinLend - Diário 3h")

@@ -1,0 +1,122 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/dbt-labs/dbt-jobs-as-code/main/src/dbt_jobs_as_code/schemas/load_job_schema.json
+#
+# Jobs da dbt Cloud como código (ADR-0018), no formato do dbt-jobs-as-code (dbt Labs).
+# Os ids da conta, do projeto e do ambiente vêm de vars_prod.yml (templating {{ }}).
+#
+#   pip install dbt-jobs-as-code
+#   export DBT_API_KEY=...          # token de serviço da dbt Cloud (nunca commitar)
+#   dbt-jobs-as-code plan orchestration/dbt_cloud/jobs.yml --vars-yml orchestration/dbt_cloud/vars_prod.yml
+#   dbt-jobs-as-code sync orchestration/dbt_cloud/jobs.yml --vars-yml orchestration/dbt_cloud/vars_prod.yml
+#
+# Horários em UTC: Brasília = UTC-3 (sem horário de verão desde 2019).
+# ⚠️ Não testado contra uma conta dbt Cloud real (o desafio não tem uma). Conferir com `plan`.
+
+jobs:
+
+  # A cada 15 min: o near real time. Barato e rápido; nada que varra tabela inteira.
+  finlend_15min:
+    account_id: "{{ account_id }}"
+    project_id: "{{ project_id }}"
+    environment_id: "{{ environment_id }}"
+    name: "FinLend - 15 min"
+    execute_steps:
+      # Portão (raw.yml): 1h sem dados = aviso no relatório; 6h = erro, o job para aqui e
+      # alerta, sem gastar o build.
+      - "dbt source freshness --select source:raw.transactions"
+      # Todo o DAG menos o time spine (estático) e os testes que varrem tabela inteira. Inclui
+      # rpt_reference_dates (o "agora" do agente), o histórico de status e dim_merchants
+      # (merchant novo precisa existir antes do teste de relacionamento do fato).
+      # MERGE do fato limitado aos últimos 35 dias de created_date_brt (ADR-0018).
+      - "dbt build --exclude tag:full_scan tag:legacy metricflow_time_spine --vars '{limit_merge_days: 35}'"
+    schedule:
+      cron: "*/15 * * * *"
+    triggers:
+      schedule: true
+      github_webhook: false
+      git_provider_webhook: false
+    settings:
+      threads: 8
+      target_name: prod
+    execution:
+      timeout_seconds: 900          # 15 min: execução mais longa que isso já viola o SLO
+    generate_docs: false
+    run_generate_sources: false
+    state: 1
+
+  # Diário às 3h (Brasília): sem limite de partições, todos os testes e reconciliação.
+  finlend_diario:
+    account_id: "{{ account_id }}"
+    project_id: "{{ project_id }}"
+    environment_id: "{{ environment_id }}"
+    name: "FinLend - Diário 3h"
+    execute_steps:
+      # Lookback de 27h relê o que a execução de 15 min adiou pelo limite de 35 dias.
+      # Reconciliação com severidade error: se divergir, o job falha e dispara a Correção.
+      - "dbt build --exclude tag:legacy --vars '{incremental_lookback_hours: 27, reconciliation_severity: error}'"
+    schedule:
+      cron: "0 6 * * *"             # 06:00 UTC = 03:00 em Brasília
+    triggers:
+      schedule: true
+      github_webhook: false
+      git_provider_webhook: false
+    settings:
+      threads: 8
+      target_name: prod
+    execution:
+      timeout_seconds: 3600
+    generate_docs: true             # docs atualizadas uma vez por dia
+    run_generate_sources: true      # freshness de todas as fontes no relatório diário
+    state: 1
+
+  # Correção: roda quando o Diário termina com erro (encadeamento de jobs da dbt Cloud).
+  finlend_correcao:
+    account_id: "{{ account_id }}"
+    project_id: "{{ project_id }}"
+    environment_id: "{{ environment_id }}"
+    name: "FinLend - Correção (full refresh da cadeia)"
+    execute_steps:
+      - "dbt build --full-refresh --select int_transactions+ fct_transaction_status_history+ --exclude tag:legacy"
+      # Se ainda divergir depois do full refresh, este passo falha e o alerta vai para o canal.
+      - "dbt test --select tag:reconciliation --vars '{reconciliation_severity: error}'"
+    triggers:
+      schedule: false
+      github_webhook: false
+      git_provider_webhook: false
+    # ⚠️ job_id do Diário: preencher depois do primeiro `sync` (o id só existe depois que o
+    # job é criado). Status 20 = erro na API da dbt Cloud.
+    job_completion_trigger_condition:
+      condition:
+        job_id: "{{ job_id_diario }}"
+        project_id: "{{ project_id }}"
+        statuses: [20]
+    settings:
+      threads: 8
+      target_name: prod
+    execution:
+      timeout_seconds: 7200
+    generate_docs: false
+    run_generate_sources: false
+    state: 1
+
+  # CI: roda em cada PR só o que mudou e o que depende disso (Slim CI), contra o estado da
+  # produção. O GitHub Actions (.github/workflows/ci.yml) continua com a prova da invariante.
+  finlend_ci:
+    account_id: "{{ account_id }}"
+    project_id: "{{ project_id }}"
+    environment_id: "{{ ci_environment_id }}"
+    name: "FinLend - CI (Slim)"
+    execute_steps:
+      - "dbt build --select state:modified+ --exclude tag:legacy"
+    deferring_environment_id: "{{ environment_id }}"
+    triggers:
+      schedule: false
+      github_webhook: true
+      git_provider_webhook: false
+    settings:
+      threads: 4
+      target_name: ci
+    execution:
+      timeout_seconds: 1800
+    generate_docs: false
+    run_generate_sources: false
+    state: 1

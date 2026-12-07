@@ -8,8 +8,8 @@ sources:
     schema: raw
     loaded_at_field: _ingested_at
     freshness:
-      # Receita do dia é atualizada a cada 15 minutos: acima de 1h sem dados é alerta.
-      # Ver docs/adr/0008-orquestracao-e-slo-de-15-minutos.md.
+      # Receita do dia é atualizada a cada 15 minutos: acima de 1h sem dados é alerta; com
+      # 6h o job de 15 min para no portão. Ver docs/adr/0018-orquestracao-dbt-cloud-e-slo.md.
       warn_after: {count: 1, period: hour}
       error_after: {count: 6, period: hour}
 

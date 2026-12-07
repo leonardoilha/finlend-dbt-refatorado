@@ -13,13 +13,30 @@
     as transações cuja linha na int mudou desde a última execução, isto é, com _last_ingested_at
     ou _settlement_ingested_at acima da marca d'água (com o mesmo lookback da int). Por ser uma
     função pura da linha da int, a invariante incremental == full refresh se mantém.
+
+    Limite de partições (ADR-0018)
+    ------------------------------
+    Com --vars '{limit_merge_days: 35}' (execução de 15 min), o MERGE só toca as partições de
+    created_date_brt dos últimos 35 dias e as transações mais antigas ficam para a execução
+    diária, que roda sem o limite e com lookback maior (incremental_lookback_hours: 27) para
+    reler o que a execução de 15 min deixou passar. 35 = crédito repassa em D+30 e o vínculo
+    chega com 30 ou 31 dias (403 repasses com 31 dias nos lotes) + margem para dia útil.
 */
+{%- set limit_days = var('limit_merge_days', none) %}
+{%- set merge_window_start = subtract_days(business_today(), limit_days) if limit_days else none %}
+{#- No BigQuery o destino do MERGE se chama DBT_INTERNAL_DEST; o delete+insert do dbt-duckdb
+    (unique_key simples) não dá alias ao destino. #}
+
 {{
     config(
         materialized='incremental'
         , unique_key='transaction_id'
         , incremental_strategy=('merge' if target.type == 'bigquery' else 'delete+insert')
         , on_schema_change='fail'
+        , incremental_predicates=(
+            [('DBT_INTERNAL_DEST.' if target.type == 'bigquery' else '') ~ 'created_date_brt >= ' ~ merge_window_start]
+            if merge_window_start else none
+        )
         , partition_by=(
             {'field': 'created_date_brt', 'data_type': 'date', 'granularity': 'day'}
             if target.type == 'bigquery' else none
@@ -50,8 +67,15 @@ with
         select *
         from {{ ref('int_transactions') }}
         {%- if is_incremental() %}
-        where _last_ingested_at > (select watermark from watermarks)
+        where (
+            _last_ingested_at > (select watermark from watermarks)
             or _settlement_ingested_at > (select watermark from watermarks)
+        )
+        {%- if merge_window_start %}
+            -- Fora da janela: fica para a execução diária. Sem este filtro, o MERGE limitado
+            -- inseriria de novo a linha antiga (duplicada), porque não a encontraria no destino.
+            and {{ to_business_date('created_at_utc') }} >= {{ merge_window_start }}
+        {%- endif %}
         {%- endif %}
     )
 

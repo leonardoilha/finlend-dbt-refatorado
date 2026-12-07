@@ -109,7 +109,7 @@ flowchart TD
 | O que é "volume" | ✅ Capturadas alguma vez ⚠️ | Só as hoje `captured`; todas as tentativas | Venda que aconteceu e foi estornada aconteceu; falha não é venda | [0007](adr/0007-camada-semantica-metricflow.md) |
 | Período da taxa de chargeback | ✅ Duas métricas (coorte e evento); o agente mostra as duas e pergunta a regra ⚠️ | Só coorte; só evento; agente escolhe sozinho; média das taxas | No trimestre, 2 merchants passam de 2% por coorte e 6 por evento; a regra é de Risco/produto | [0017](adr/0017-chargeback-duas-regras-e-agente-pergunta.md) |
 | Tempo dos estornos de "hoje" | ✅ `refunded_at_brt` | `created_at_brt` | "Estornadas hoje" é o estorno de hoje, não a venda de hoje | [0007](adr/0007-camada-semantica-metricflow.md) |
-| "Último mês", "última semana" | ✅ Mês-calendário e semana seg–dom anteriores ⚠️ | Últimos 30 e 7 dias | Padrão de relatório financeiro; o agente cita a alternativa | [0005](adr/0005-datas-de-negocio-em-brasilia.md) |
+| "Último mês", "última semana" | ✅ Mês-calendário e semana seg–dom anteriores (confirmado pelo Leonardo) | Últimos 30 e 7 dias | Padrão de relatório financeiro; o agente cita a alternativa | [0005](adr/0005-datas-de-negocio-em-brasilia.md) |
 | Saída reproduzível | ✅ Desempate por merchant na pergunta 2 | Ordenar só pela taxa | Empates mudavam a ordem a cada execução | [0007](adr/0007-camada-semantica-metricflow.md) |
 
 **Critério de sucesso da etapa:** as 5 perguntas respondidas pela camada semântica, conferidas
@@ -132,6 +132,9 @@ flowchart TD
     OK1 --> R{"E a linha que chega<br/>antes da margem?"}
     R -->|"full refresh semanal às cegas"| X5["❌ caro e até 7 dias errado"]
     R -->|"teste diário + full refresh<br/>só da cadeia afetada"| OK4["✅ ADR-0016"]
+    OK2 --> L{"Limite do MERGE<br/>na execução de 15 min"}
+    L -->|"30 dias"| X6["❌ 403 repasses de crédito<br/>(D+30, chegam com 31 dias) esperam o diário"]
+    L -->|"35 dias"| OK5["✅ ADR-0018: 0 repasses adiados"]
 ```
 
 | Pergunta | Escolha | Alternativas descartadas | Por quê | ADR |
@@ -141,9 +144,9 @@ flowchart TD
 | Repasse que chega antes da transação | ✅ Buscar na ponte inteira | Só repasses novos | 17 casos no lote 1 | [0006](adr/0006-incremental-por-ingested-at.md) |
 | Prova da invariante | ✅ Script com dois bancos independentes | Teste dbt único | O teste vê só um banco; a invariante compara dois caminhos | [0006](adr/0006-incremental-por-ingested-at.md) |
 | Linha que chega antes da margem de 3h | ✅ Reconciliação diária (teste `warn`) + full refresh só da cadeia afetada | Full refresh semanal ou diário às cegas; lookback maior; teste `error` | Corrige em até 24h e só paga o rebuild quando há erro (~US$ 12/mês de teste ⚠️) | [0016](adr/0016-reconciliacao-diaria-do-incremental.md) |
-| Partições antigas no BigQuery | 🟡 `incremental_predicates` de 35 dias + execução diária sem limite | Sempre sem limite; full refresh diário | MERGE em partição antiga custa caro 96 vezes por dia | [0008](adr/0008-orquestracao-e-slo-de-15-minutos.md) |
+| Partições antigas no BigQuery | ✅ `incremental_predicates` de **35 dias** (var `limit_merge_days`, só na execução de 15 min) + diária sem limite com lookback de 27h | 30 dias; sempre sem limite; full refresh diário; limitar a int | Crédito repassa em D+30 e o vínculo chega com 30 ou 31 dias: com 30 dias, 403 repasses (~6%) esperariam o diário; com 35, nenhum. Dias 32–35 são margem para dia útil ⚠️ | [0018](adr/0018-orquestracao-dbt-cloud-e-slo.md) |
 | Código para DuckDB e BigQuery | ✅ Mesmo código, macros com dispatch, validação de sintaxe BigQuery sem conexão na CI | Só DuckDB + README (recomendação inicial); `if target.type` nos modelos; dois projetos | Escolha do Leonardo; a semana de domingo do BigQuery mudaria a pergunta 3 sem erro | [0013](adr/0013-escopo-de-compatibilidade-com-bigquery.md) |
-| O que é "pronto" para o near real time | 🟡 SLO: ≤ 15 min em 95% das execuções; defasagem ≤ 30 min em 95% ⚠️ | 100% das execuções; SLO por horário da transação | 100% vira alerta ignorado; o atraso do ingestor (p95 29 min) não é do dbt | [0008](adr/0008-orquestracao-e-slo-de-15-minutos.md) |
+| O que é "pronto" para o near real time | ✅ SLO em duas partes: dbt (execução ≤ 15 min e defasagem raw → fato ≤ 15 min, 95%) e ponta a ponta ≤ 45 min em 95% (hoje 40,5) | SLO único de 30 min; 100% das execuções; cadência de 10 ou 5 min | O ingestor sozinho tem p95 de 29 min; 15 → 10 min custa +50% de execuções para −3,9 min de p95 | [0018](adr/0018-orquestracao-dbt-cloud-e-slo.md) |
 
 **Critério de sucesso da etapa:** `provar_invariante.py` com 0 linhas de diferença nas quatro
 tabelas de marts (cinco, com o histórico de status) e segunda execução sem dados novos idêntica (verificado em 2026-12-07, também
@@ -161,7 +164,7 @@ depois da refatoração de estilo).
 | Pergunta | Escolha | Alternativas descartadas | Por quê | ADR |
 |---|---|---|---|---|
 | Qual extra fazer | ✅ Custo, com esboço de orquestração | Só orquestração | O custo sai direto da leitura do legado e já é resolvido pelas Partes 2 e 4 | — |
-| Cadências em produção | 🟡 15 min + diária 3h com reconciliação e full refresh condicional (ADR-0016), com lock | Só 15 min; streaming | Fecha os pontos cegos do incremental sem pagar full refresh diário | [0008](adr/0008-orquestracao-e-slo-de-15-minutos.md) |
+| Cadências em produção | ✅ dbt Cloud: job de 15 min, diário 3h (reconciliação com severidade `error`) e job de correção encadeado quando o diário falha | Airflow; só 15 min; streaming | Escolha do Leonardo (domina dbt); a Cloud dá lock e duração por execução; Airflow só se o ingestor já estiver lá | [0018](adr/0018-orquestracao-dbt-cloud-e-slo.md) |
 
 ---
 
@@ -175,8 +178,8 @@ Em ordem de impacto no número publicado. Cada uma tem dono e o ADR onde a respo
 | 1b | Reconhecimento da receita de taxas (`settlement_date` × `paid_at`) | Financeiro | `settlement_date` ⚠️ | [0004](adr/0004-receita-de-taxas-no-grao-do-repasse.md) |
 | 2 | Taxa de chargeback oficial: coorte ou data do evento | Risco / produto | Duas métricas; o agente pergunta a regra ⚠️ | [0017](adr/0017-chargeback-duas-regras-e-agente-pergunta.md) |
 | 3 | Definição de "volume": capturadas alguma vez × capturadas e não estornadas | Produto | Capturadas alguma vez ⚠️ | [0007](adr/0007-camada-semantica-metricflow.md) |
-| 4 | Meta do SLO (15 min em 95%) e defasagem aceitável para o agente informar | Produto | 95% / 30 min ⚠️ | [0008](adr/0008-orquestracao-e-slo-de-15-minutos.md) |
-| 5 | Ligar `incremental_predicates` e criar as três cadências | Engenharia de dados | Não implementado 🟡 | [0008](adr/0008-orquestracao-e-slo-de-15-minutos.md) |
+| 4 | Meta ponta a ponta de 30 min | Engenharia de dados (ingestor) | 45 min ponta a ponta; dbt ≤ 15 min ⚠️ | [0018](adr/0018-orquestracao-dbt-cloud-e-slo.md) |
+| 5 | Criar os jobs na dbt Cloud e os alertas | Analytics engineering | Código pronto (limite, reconciliação, medição); jobs não criados 🟡 | [0018](adr/0018-orquestracao-dbt-cloud-e-slo.md) |
 | 6 | Snapshot SCD 2 de merchants | Analytics engineering | Não implementado 🟡 | [0010](adr/0010-historico-de-merchants.md) |
 | 7 | Exigir o check de CI para merge na `main` | Leonardo (configuração do repositório) | Workflow criado, proteção não configurada | [0009](adr/0009-ci-com-prova-da-invariante.md) |
 | 8 | Revisar a seção "Uso de IA" do README com o uso real | Leonardo | Texto rascunhado | — |

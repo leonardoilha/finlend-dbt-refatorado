@@ -13,7 +13,7 @@
     afetada quando este teste devolve linhas (ADR-0016). Faz varredura completa da fonte;
     em produção roda na cadência semanal, fora da execução de 15 min.
 */
-{{ config(severity='warn', tags=['reconciliation']) }}
+{{ config(severity=var('reconciliation_severity', 'warn'), tags=['reconciliation', 'full_scan']) }}
 
 {%- set status_cols = ['authorized', 'captured', 'failed', 'refunded', 'chargeback'] %}
 
