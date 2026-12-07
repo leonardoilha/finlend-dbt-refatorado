@@ -353,7 +353,7 @@ que foi descartado e o que ainda precisa ser decidido.
 | Quando a taxa é reconhecida | Na `settlement_date`, pago ou não (`is_paid` permite filtrar) | É quando a taxa é retida; `paid_at` é o pagamento ao merchant |
 | Fuso da `settlement_date` | Já é data de negócio (Brasília) | É `DATE`, não `TIMESTAMP`, e repasse é um conceito de dia útil local |
 | Estorno parcial | Tratado como integral | A fonte não traz valor de estorno |
-| Período da taxa de chargeback | Coorte (data da venda) | Numerador e denominador falam das mesmas transações. A versão por data do evento existe como `chargebacks_registered` |
+| Período da taxa de chargeback | Duas métricas: coorte (`chargeback_rate`) e evento (`chargeback_rate_by_event`); o agente mostra as duas e pergunta a regra | No trimestre, 2 merchants passam de 2% por coorte e 6 por evento; a regra oficial é de Risco/produto ([ADR-0017](docs/adr/0017-chargeback-duas-regras-e-agente-pergunta.md)) |
 | "Último mês" / "última semana" / "este trimestre" | Mês-calendário anterior; semana anterior de segunda a domingo; trimestre até hoje. O agente cita a leitura e a alternativa | Padrão de relatório financeiro. Os resultados alternativos estão no SEMANTIC_NOTES |
 | "Hoje" / "agora" | Maior `_ingested_at`, em Brasília | Dado pelo enunciado; materializado em `rpt_reference_dates` |
 | Repasse reenviado | Dedup por `settlement_id`, fica a entrega mais recente | Não acontece nos lotes, mas evita fan-out se `paid_at` vier por reenvio |

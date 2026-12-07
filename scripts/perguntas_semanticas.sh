@@ -43,6 +43,9 @@ rodar 1_pix_merchant_ultimo_mes "--metrics captured_transactions,captured_tpv_br
 #    aplicado sobre o resultado (ver SEMANTIC_NOTES.md: o filtro de métrica do MetricFlow
 #    ignora o intervalo de tempo).
 rodar 2_chargeback_trimestre "--metrics chargeback_rate,chargeback_transactions,captured_transactions --group-by merchant,merchant__trade_name --start-time 2026-10-01 --end-time 2026-11-20 --order -chargeback_rate,merchant"
+# 2b. A mesma pergunta pela regra de evento. A regra oficial não está definida (ADR-0017): o
+#     agente mostra as duas e pergunta qual a pessoa quer usar.
+rodar 2b_chargeback_trimestre_por_evento "--metrics chargeback_rate_by_event,chargebacks_registered,captured_transactions --group-by merchant,merchant__trade_name --start-time 2026-10-01 --end-time 2026-11-20 --order -chargeback_rate_by_event,merchant"
 
 # 3. Receita de taxas na última semana (segunda 09/11 a domingo 15/11).
 rodar 3_taxas_ultima_semana "--metrics fee_revenue_brl,settlement_count --start-time 2026-11-09 --end-time 2026-11-15"

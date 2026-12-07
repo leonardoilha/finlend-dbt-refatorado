@@ -34,15 +34,32 @@ metrics:
       measure: chargeback_transactions_by_cohort
 
   - name: chargeback_rate
-    label: "Taxa de chargeback"
+    label: "Taxa de chargeback (coorte)"
     description: >
       Numerador: transações capturadas no período cujo status atual é chargeback.
       Denominador: transações capturadas no período (inclui estornadas e contestadas).
       Período pela data da transação (coorte, Brasília). Exclui teste, falhas e só
       autorizadas. Coortes recentes ficam subestimadas: chargebacks chegam semanas depois.
+      AGENTE: a regra oficial não está definida (ADR-0017). Em pergunta sobre "taxa de
+      chargeback", consulte também chargeback_rate_by_event, mostre as duas lado a lado,
+      explique a diferença em uma frase e pergunte qual regra a pessoa quer usar.
     type: ratio
     type_params:
       numerator: chargeback_transactions
+      denominator: captured_transactions
+
+  - name: chargeback_rate_by_event
+    label: "Taxa de chargeback (evento)"
+    description: >
+      Numerador: chargebacks registrados no período (chargeback_at_brt), de vendas de
+      qualquer data. Denominador: transações capturadas no período (data da venda).
+      Numerador e denominador falam de vendas diferentes: um merchant com vendas antigas
+      contestadas agora aparece com taxa alta mesmo sem chargeback nas vendas do período.
+      AGENTE: nunca responda só com esta métrica; mostre junto com chargeback_rate e
+      pergunte qual regra a pessoa quer usar (ADR-0017).
+    type: ratio
+    type_params:
+      numerator: chargebacks_registered
       denominator: captured_transactions
 
   - name: refunded_transactions

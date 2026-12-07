@@ -94,8 +94,9 @@ sem divergência, conciliação de taxas fonte = fato = resumo.
 flowchart TD
     F{"Ferramenta"} -->|"Cube"| X1["❌ precisa de servidor;<br/>reprodução mais difícil"]
     F -->|"MetricFlow no projeto dbt"| OK1["✅ ADR-0007"]
-    C{"Taxa de chargeback:<br/>qual período?"} -->|"data do chargeback"| X2["❌ numerador e denominador<br/>de transações diferentes"]
-    C -->|"coorte (data da venda)"| OK2["✅ ADR-0007 ⚠️"]
+    C{"Taxa de chargeback:<br/>qual período?"} -->|"só data do chargeback"| X2["❌ numerador e denominador<br/>de transações diferentes"]
+    C -->|"só coorte (ADR-0007)"| X5["❌ esconde a outra resposta<br/>(2 × 6 merchants acima de 2%)"]
+    C -->|"as duas + agente pergunta a regra"| OK2["✅ ADR-0017 ⚠️"]
     H{"O que é 'hoje'?"} -->|"current_date"| X3["❌ não reproduzível,<br/>contradiz o enunciado"]
     H -->|"max(_ingested_at) em Brasília,<br/>rpt_reference_dates"| OK3["✅ ADR-0005"]
     G{"Corte de chargeback > 2%"} -->|"filtro de métrica do MetricFlow"| X4["❌ ignora o intervalo,<br/>devolve merchant errado"]
@@ -106,7 +107,7 @@ flowchart TD
 |---|---|---|---|---|
 | Cube ou MetricFlow | ✅ MetricFlow | Cube; views SQL "amigáveis" | Roda no DuckDB sem servidor e mostra o SQL gerado; views são SQL livre com outro nome | [0007](adr/0007-camada-semantica-metricflow.md) |
 | O que é "volume" | ✅ Capturadas alguma vez ⚠️ | Só as hoje `captured`; todas as tentativas | Venda que aconteceu e foi estornada aconteceu; falha não é venda | [0007](adr/0007-camada-semantica-metricflow.md) |
-| Período da taxa de chargeback | ✅ Coorte ⚠️ (alternativa exposta) | Data do evento; média das taxas | Numerador e denominador das mesmas transações; ratio de somas | [0007](adr/0007-camada-semantica-metricflow.md) |
+| Período da taxa de chargeback | ✅ Duas métricas (coorte e evento); o agente mostra as duas e pergunta a regra ⚠️ | Só coorte; só evento; agente escolhe sozinho; média das taxas | No trimestre, 2 merchants passam de 2% por coorte e 6 por evento; a regra é de Risco/produto | [0017](adr/0017-chargeback-duas-regras-e-agente-pergunta.md) |
 | Tempo dos estornos de "hoje" | ✅ `refunded_at_brt` | `created_at_brt` | "Estornadas hoje" é o estorno de hoje, não a venda de hoje | [0007](adr/0007-camada-semantica-metricflow.md) |
 | "Último mês", "última semana" | ✅ Mês-calendário e semana seg–dom anteriores ⚠️ | Últimos 30 e 7 dias | Padrão de relatório financeiro; o agente cita a alternativa | [0005](adr/0005-datas-de-negocio-em-brasilia.md) |
 | Saída reproduzível | ✅ Desempate por merchant na pergunta 2 | Ordenar só pela taxa | Empates mudavam a ordem a cada execução | [0007](adr/0007-camada-semantica-metricflow.md) |
@@ -168,7 +169,7 @@ Em ordem de impacto no número publicado. Cada uma tem dono e o ADR onde a respo
 |---|---|---|---|---|
 | 1 | Devolução de taxa em estorno (R$ 662,91 em risco) e repasse de venda já desfeita (R$ 9.089,78): pagamento a mais ou compensado? | Financeiro | Sem devolução; medido como taxa em risco e flag ⚠️ | [0014](adr/0014-taxa-em-risco-e-repasse-de-venda-estornada.md) |
 | 1b | Reconhecimento da receita de taxas (`settlement_date` × `paid_at`) | Financeiro | `settlement_date` ⚠️ | [0004](adr/0004-receita-de-taxas-no-grao-do-repasse.md) |
-| 2 | Taxa de chargeback oficial: coorte ou data do evento | Risco / produto | Coorte ⚠️ | [0007](adr/0007-camada-semantica-metricflow.md) |
+| 2 | Taxa de chargeback oficial: coorte ou data do evento | Risco / produto | Duas métricas; o agente pergunta a regra ⚠️ | [0017](adr/0017-chargeback-duas-regras-e-agente-pergunta.md) |
 | 3 | Definição de "volume": capturadas alguma vez × capturadas e não estornadas | Produto | Capturadas alguma vez ⚠️ | [0007](adr/0007-camada-semantica-metricflow.md) |
 | 4 | Meta do SLO (15 min em 95%) e defasagem aceitável para o agente informar | Produto | 95% / 30 min ⚠️ | [0008](adr/0008-orquestracao-e-slo-de-15-minutos.md) |
 | 5 | Ligar `incremental_predicates` e criar as três cadências | Engenharia de dados | Não implementado 🟡 | [0008](adr/0008-orquestracao-e-slo-de-15-minutos.md) |
