@@ -8,7 +8,7 @@ enunciado ([`legacy/`](legacy/)) e entrega:
 | 1. Diagnóstico | [`docs/diagnostico.md`](docs/diagnostico.md) |
 | 2. Refatoração + testes | `models/`, `tests/` e a [seção abaixo](#parte-2--refatoração-seletiva) |
 | 3. Camada semântica | [`semantic/`](semantic/), [`SEMANTIC_NOTES.md`](SEMANTIC_NOTES.md), [`resultados/`](resultados/) |
-| 4. Incremental | [`models/marts/fct_transactions.sql`](models/marts/fct_transactions.sql), [`scripts/provar_invariante.py`](scripts/provar_invariante.py) e a [seção abaixo](#parte-4--near-real-time) |
+| 4. Incremental | [`models/intermediate/int_transactions.sql`](models/intermediate/int_transactions.sql), [`models/marts/fct_transactions.sql`](models/marts/fct_transactions.sql), [`scripts/provar_invariante.py`](scripts/provar_invariante.py) e a [seção abaixo](#parte-4--near-real-time) |
 | 5. Decisões | [seção abaixo](#parte-5--decisões), [ADRs](docs/adr/README.md) e [mapa de decisões por etapa](docs/roadmap_decisoes.md) |
 | 6. Extra: custo | [seção abaixo](#parte-6-extra--por-que-a-conta-do-bigquery-triplicou) |
 
@@ -20,7 +20,7 @@ pip install -r requirements.txt
 export DBT_PROFILES_DIR=.
 
 python scripts/carregar_lote.py 1        # carrega o lote 1 no schema raw (finlend.duckdb)
-dbt build                                # 11 modelos + 91 testes (esperado: 2 avisos, ver abaixo)
+dbt build                                # 12 modelos + 100 testes (esperado: 2 avisos, ver abaixo)
 
 ./scripts/perguntas_semanticas.sh        # Parte 3: as 5 perguntas no MetricFlow -> resultados/
 python scripts/provar_invariante.py      # Parte 4: incremental == full refresh (sai 1 se diferente)
@@ -35,7 +35,7 @@ python scripts/demonstrar_nao_determinismo.py
 
 Versões testadas: dbt-core 1.12.8, dbt-duckdb 1.11.1, dbt-metricflow 0.16.0, DuckDB 2.0.
 
-O `dbt build` sobre o lote 1 roda 11 modelos e 91 testes, com 89 testes ok e **2 avisos intencionais**:
+O `dbt build` sobre o lote 1 roda 12 modelos e 100 testes, com 98 testes ok e **2 avisos intencionais**:
 
 - 17 transações aparecem em repasses do lote 1 mas só chegam no lote 2. O teste de
   relacionamento tem severidade `warn` porque isso é atraso do ingestor, não erro do modelo.
@@ -48,9 +48,11 @@ O `dbt build` sobre o lote 1 roda 11 modelos e 91 testes, com 89 testes ok e **2
 
 ```
 raw.transactions ─> stg_transactions__status_events ─┐
-                                                     ├─> fct_transactions (incremental) ─┐
-raw.settlements ──> stg_settlements ─> stg_settlement_transactions ─┘                    ├─> merchant_summary
-                          └──────────> fct_settlements ──────────────────────────────────┤
+                                                     ├─> int_transactions (incremental, UTC)
+raw.settlements ──> stg_settlements ─> stg_settlement_transactions ─┘        │
+                          │                                                  v
+                          │                         fct_transactions (incremental, BRT) ─┐
+                          └──────────> fct_settlements ──────────────────────────────────┼─> merchant_summary
 raw.merchants ────> stg_merchants ───> dim_merchants ────────────────────────────────────┘
 raw.transactions ─> stg_transactions__status_events ─> fct_transaction_status_history (incremental, valid_from/valid_to)
 raw.transactions ─> rpt_reference_dates (o "agora" oficial)
@@ -64,7 +66,8 @@ semantic/ (MetricFlow) sobre fct_transactions, fct_settlements, dim_merchants, r
 | `stg_settlements` | um repasse | view |
 | `stg_settlement_transactions` | um par (repasse, transação) | view |
 | `stg_merchants` | um merchant | view |
-| `fct_transactions` | uma transação, estado atual, sem teste | **incremental** |
+| `int_transactions` | uma transação, estado atual em UTC (estado do incremental, não exposto) | **incremental** |
+| `fct_transactions` | uma transação, estado atual, sem teste, datas em Brasília | **incremental** |
 | `fct_settlements` | um repasse | table |
 | `dim_merchants` | um merchant, estado atual | table |
 | `merchant_summary` | um merchant, histórico completo | table |
@@ -72,7 +75,7 @@ semantic/ (MetricFlow) sobre fct_transactions, fct_settlements, dim_merchants, r
 | `rpt_reference_dates` | uma linha | table |
 
 Convenções: valores em centavos inteiros são a fonte da verdade, e reais ficam em
-`DECIMAL(18,2)`. Colunas `*_utc` vêm da fonte, `*_brt` estão no horário de Brasília. Colunas
+`DECIMAL(18,2)`. Colunas `*_utc` vêm da fonte e ficam na camada intermediate; os marts mostram `*_brt`, no horário de Brasília ([ADR-0015](docs/adr/0015-intermediate-utc-e-marts-em-brasilia.md)). Colunas
 `_` são técnicas.
 
 Estilo de código: segue o [academy-dbt](https://github.com/leonardoilha-indicium/academy-dbt)
@@ -152,9 +155,11 @@ filtro certos.
 
 ### Estratégia
 
-`fct_transactions` é `incremental` com `unique_key = transaction_id`. A estratégia é
-`delete+insert` no DuckDB e `merge` no BigQuery; as duas fazem a mesma coisa para
-substituição de linha inteira.
+O estado fica em `int_transactions` (UTC), que é `incremental` com `unique_key =
+transaction_id`. A estratégia é `delete+insert` no DuckDB e `merge` no BigQuery; as duas fazem
+a mesma coisa para substituição de linha inteira. `fct_transactions` também é incremental, mas
+só traduz para Brasília as linhas da int que mudaram desde a última execução
+([ADR-0015](docs/adr/0015-intermediate-utc-e-marts-em-brasilia.md)).
 
 A ideia central: **o estado de uma transação é uma dobra dos seus eventos com agregações
 associativas e idempotentes**.
@@ -211,14 +216,15 @@ python scripts/provar_invariante.py
 
 O script monta dois bancos independentes: (A) lote 1 → build → lote 2 → build incremental
 → build de novo sem dados novos; (B) lote 1 + lote 2 → `build --full-refresh`. Depois
-compara as cinco tabelas de marts linha a linha (`EXCEPT ALL` nos dois sentidos). Saída
+compara a intermediate e as cinco tabelas de marts linha a linha (`EXCEPT ALL` nos dois sentidos). Saída
 real:
 
 ```
-  marts.fct_transactions     A=  8058  B=  8058  só_A=   0  só_B=   0  OK
-  marts.fct_settlements      A=  3023  B=  3023  só_A=   0  só_B=   0  OK
-  marts.dim_merchants        A=    20  B=    20  só_A=   0  só_B=   0  OK
-  marts.merchant_summary     A=    20  B=    20  só_A=   0  só_B=   0  OK
+  intermediate.int_transactions      A=  8058  B=  8058  só_A=   0  só_B=   0  OK
+  marts.fct_transactions             A=  8058  B=  8058  só_A=   0  só_B=   0  OK
+  marts.fct_settlements              A=  3023  B=  3023  só_A=   0  só_B=   0  OK
+  marts.dim_merchants                A=    20  B=    20  só_A=   0  só_B=   0  OK
+  marts.merchant_summary             A=    20  B=    20  só_A=   0  só_B=   0  OK
   marts.fct_transaction_status_history A= 16332  B= 16332  só_A=   0  só_B=   0  OK
 
 fct_transactions: 7743 linhas após lote 1 -> 8058 após lote 2
@@ -237,6 +243,9 @@ script sai com código 1 se houver diferença, então serve como etapa de CI.
 -- raw (gerido pelo ingestor)
 raw.transactions   PARTITION BY DATE(_ingested_at)  CLUSTER BY transaction_id
 raw.settlements    PARTITION BY DATE(_ingested_at)
+
+-- intermediate
+int_transactions   CLUSTER BY transaction_id
 
 -- marts
 fct_transactions   PARTITION BY created_date_brt    CLUSTER BY merchant_id, payment_method, current_status

@@ -2,6 +2,7 @@
 
 - Antes de mudar um modelo, leia o ADR da área em `docs/adr/` e o mapa em `docs/roadmap_decisoes.md`.
 - Estilo de código: `docs/adr/0002-codestyle-academy-dbt.md` (CTEs com vírgula à esquerda, `final` no fim, um `.yml` por modelo, `data_tests`). Não reformate `models/legacy/` nem `legacy/`.
+- Camadas: `*_utc` e o estado do incremental ficam em `models/intermediate/`; marts mostram datas em Brasília (`*_brt`) (ADR-0015).
 - Nomes de coluna seguem a convenção de sufixos do README (`_cents`, `_brl`, `_utc`, `_brt`); não use prefixos `vl_`/`nk_` (ADR-0011).
 - Toda mudança em marts precisa passar em `dbt build` (lote 1) e `python scripts/provar_invariante.py`.
 - Diferença de dialeto DuckDB × BigQuery vira macro com `adapter.dispatch` (ADR-0013); `python scripts/validar_bigquery.py` (com `requirements-bigquery.txt`) precisa passar.

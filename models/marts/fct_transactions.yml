@@ -7,7 +7,8 @@ models:
       Exclui transações de teste. Inclui todas as transações reais, inclusive as que só
       foram autorizadas ou falharam: filtre is_captured para "transações realizadas".
       Fato principal da FinLend, incremental a cada 15 minutos (ver README, Parte 4).
-      Datas de negócio estão em America/Sao_Paulo (colunas *_brt); colunas *_utc são da fonte.
+      Datas de negócio estão em America/Sao_Paulo (colunas *_brt). O UTC da fonte e o estado do
+      incremental ficam em int_transactions (ADR-0015).
     config:
       meta:
         owner: analytics-engineering
@@ -95,9 +96,6 @@ models:
         config:
           meta: {llm_hint: "Não chame isto de receita/faturamento da FinLend. É volume líquido do merchant."}
 
-      - name: created_at_utc
-        description: "Criação da transação em UTC (fonte)."
-
       - name: created_at_brt
         description: "Criação da transação no horário de Brasília. Dimensão de tempo principal."
 
@@ -106,32 +104,35 @@ models:
         data_tests:
           - not_null
 
-      - name: captured_at_utc
-        description: "Quando a transação foi capturada (UTC). Nulo se nunca capturada."
-        data_tests:
-          - not_before:
-              arguments:
-                other_column: authorized_at_utc
+      - name: authorized_at_brt
+        description: "Quando a transação foi autorizada, horário de Brasília."
 
-      - name: refunded_at_utc
-        description: "Quando o estorno aconteceu (UTC)."
+      - name: captured_at_brt
+        description: "Quando a transação foi capturada, horário de Brasília. Nulo se nunca capturada."
         data_tests:
           - not_before:
               arguments:
-                other_column: captured_at_utc
+                other_column: authorized_at_brt
+
+      - name: failed_at_brt
+        description: "Quando a transação falhou, horário de Brasília."
 
       - name: refunded_at_brt
         description: "Quando o estorno aconteceu, horário de Brasília. Use para 'estornos de hoje'."
-
-      - name: chargeback_at_utc
-        description: "Quando o chargeback foi registrado (UTC)."
         data_tests:
           - not_before:
               arguments:
-                other_column: captured_at_utc
+                other_column: captured_at_brt
 
       - name: chargeback_at_brt
         description: "Quando o chargeback foi registrado, horário de Brasília."
+        data_tests:
+          - not_before:
+              arguments:
+                other_column: captured_at_brt
+
+      - name: last_status_changed_at_brt
+        description: "Momento (Brasília) do evento que definiu o status atual."
 
       - name: settlement_id
         description: "Repasse que cobriu a transação (nulo se ainda não repassada)."
@@ -169,9 +170,9 @@ models:
           - non_negative
 
       - name: _last_ingested_at
-        description: "Maior _ingested_at entre os eventos da transação. Marca d'água incremental."
+        description: "Maior _ingested_at (UTC) entre os eventos da transação. Controle do pipeline e marca d'água incremental."
         data_tests:
           - not_null
 
       - name: _settlement_ingested_at
-        description: "_ingested_at do repasse vinculado. Marca d'água incremental dos repasses."
+        description: "_ingested_at (UTC) do repasse vinculado. Controle do pipeline e marca d'água incremental."

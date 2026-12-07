@@ -1,0 +1,88 @@
+version: 2
+
+models:
+  - name: int_transactions
+    description: >
+      Grão: uma linha por transação (transaction_id), no estado mais recente conhecido, com os
+      tempos em UTC como na fonte. Exclui transações de teste. Guarda o estado do incremental
+      (a "dobra" dos eventos de status e o vínculo com o repasse). Uso interno: a camada
+      semântica e os consumidores leem fct_transactions (ADR-0015).
+    config:
+      meta:
+        owner: analytics-engineering
+        grain: transaction_id
+        timezone: UTC
+    columns:
+      - name: transaction_id
+        description: "Chave primária. Identificador da transação."
+        data_tests:
+          - unique
+          - not_null
+
+      - name: current_status
+        description: "Status mais recente pela ordem dos eventos (updated_at), não pela ordem de chegada."
+        data_tests:
+          - not_null
+
+      - name: amount_cents
+        description: "Valor original da transação em centavos."
+        data_tests:
+          - not_null
+
+      - name: created_at_utc
+        description: "Criação da transação em UTC (fonte)."
+        data_tests:
+          - not_null
+
+      - name: authorized_at_utc
+        description: "Primeiro evento authorized (UTC)."
+
+      - name: captured_at_utc
+        description: "Primeiro evento captured (UTC). Nulo se nunca capturada."
+        data_tests:
+          - not_before:
+              arguments:
+                other_column: authorized_at_utc
+
+      - name: failed_at_utc
+        description: "Primeiro evento failed (UTC)."
+
+      - name: refunded_at_utc
+        description: "Primeiro evento refunded (UTC)."
+        data_tests:
+          - not_before:
+              arguments:
+                other_column: captured_at_utc
+
+      - name: chargeback_at_utc
+        description: "Primeiro evento chargeback (UTC)."
+        data_tests:
+          - not_before:
+              arguments:
+                other_column: captured_at_utc
+
+      - name: last_status_changed_at_utc
+        description: "updated_at (UTC) do evento que definiu o status atual."
+
+      - name: settlement_id
+        description: "Repasse que cobriu a transação (nulo se ainda não repassada)."
+
+      - name: settlement_date
+        description: "Data do repasse (data de negócio, como vem da fonte)."
+
+      - name: settlement_gross_amount_cents
+        description: "Bruto do repasse inteiro. Só para fct_transactions estimar a taxa em risco; não somar por transação."
+
+      - name: settlement_fee_amount_cents
+        description: "Taxa do repasse inteiro. Só para fct_transactions estimar a taxa em risco; não somar por transação."
+
+      - name: _first_ingested_at
+        description: "Menor _ingested_at entre os eventos da transação."
+
+      - name: _last_ingested_at
+        description: "Maior _ingested_at entre os eventos da transação. Marca d'água incremental."
+        data_tests:
+          - not_null
+
+      - name: _settlement_ingested_at
+        description: "_ingested_at do repasse vinculado. Marca d'água incremental dos repasses."
