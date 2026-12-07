@@ -242,6 +242,14 @@ de dialeto: `DATETIME(ts, 'America/Sao_Paulo')` no lugar de `AT TIME ZONE` (já 
 `subtract_hours`), `ARRAY_AGG(status ORDER BY updated_at DESC, rank DESC LIMIT 1)[OFFSET(0)]`
 no lugar de `arg_max`, `UNNEST` na ponte e `NUMERIC` no lugar de `DECIMAL(18,2)`.
 
+**Pegadinha que muda número sem dar erro:** no BigQuery, `DATE_TRUNC(d, WEEK)` começa a semana
+no **domingo**. O relógio (`rpt_reference_dates`) usa semana de segunda a domingo; a tradução
+correta é `DATE_TRUNC(today_brt, WEEK(MONDAY))`. Com a tradução literal, a "última semana" do
+lote 1 viraria 08 a 14/11 em vez de 09 a 15/11, e a pergunta 3 daria outro valor.
+
+O código roda e é testado só no DuckDB, como o enunciado pede; o BigQuery está registrado aqui e
+nos configs condicionados ao adaptador (ver [ADR-0013](docs/adr/0013-escopo-de-compatibilidade-com-bigquery.md)).
+
 **Quanto cada execução escanearia.** O lote 1 é pequeno demais para medir, então estimo com
 um cenário ilustrativo de **1 milhão de transações por dia** (cerca de 2 eventos por
 transação, ~250 bytes por linha raw, 6 meses de histórico):

@@ -21,3 +21,4 @@ não se edita: mudar de ideia gera um ADR novo que o substitui.
 | [0010](0010-historico-de-merchants.md) | Merchants como SCD 1 agora, snapshot (SCD 2) depois | Partes 2 e 4 | Aceita / Proposta |
 | [0011](0011-prefixos-de-coluna.md) | Não adotar agora os prefixos de tipo nas colunas | transversal | Rejeitada |
 | [0012](0012-historico-de-status-com-valid-from-valid-to.md) | Histórico de status da transação com `valid_from` e `valid_to` | Partes 2 e 4 | Aceita |
+| [0013](0013-escopo-de-compatibilidade-com-bigquery.md) | Código executável só no DuckDB; BigQuery documentado | transversal | Proposta |
