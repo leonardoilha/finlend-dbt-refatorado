@@ -36,6 +36,9 @@ jobs:
       - name: Prova da invariante (incremental == full refresh)
         run: python scripts/provar_invariante.py
 
+      - name: Reconciliação acusa e corrige linha perdida (docs/adr/0016)
+        run: python scripts/demonstrar_reconciliacao.py
+
   bigquery:
     # Compila o projeto para BigQuery sem conexão e valida sintaxe e dialeto (docs/adr/0013).
     runs-on: ubuntu-latest
