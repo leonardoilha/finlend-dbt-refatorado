@@ -100,7 +100,7 @@ O agente deve dizer qual leitura usou.
 
 ```bash
 mf query --metrics chargeback_rate,chargeback_transactions,captured_transactions \
-  --group-by merchant,merchant__trade_name --start-time 2026-10-01 --end-time 2026-11-20 --order -chargeback_rate
+  --group-by merchant,merchant__trade_name --start-time 2026-10-01 --end-time 2026-11-20 --order -chargeback_rate,merchant
 ```
 
 O corte de 2% é aplicado pelo agente sobre as 20 linhas devolvidas (motivo na armadilha 6).

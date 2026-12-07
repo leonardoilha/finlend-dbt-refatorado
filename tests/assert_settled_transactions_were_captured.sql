@@ -1,9 +1,18 @@
 /*
-  Regra de negócio: um repasse só cobre transações capturadas. Uma transação repassada
-  que nunca foi capturada (só autorizada ou falha) significa dinheiro pago ao merchant
-  sem venda efetivada.
+    Regra de negócio: um repasse só cobre transações capturadas. Uma transação repassada
+    que nunca foi capturada (só autorizada ou falha) significa dinheiro pago ao merchant
+    sem venda efetivada.
 */
-select transaction_id, current_status, settlement_id
-from {{ ref('fct_transactions') }}
+with
+    transactions as (
+        select *
+        from {{ ref('fct_transactions') }}
+    )
+
+select
+    transaction_id
+    , current_status
+    , settlement_id
+from transactions
 where is_settled
-  and not is_captured
+    and not is_captured

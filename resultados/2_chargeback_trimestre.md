@@ -1,7 +1,7 @@
 # 2_chargeback_trimestre
 
 ```bash
-mf query --metrics chargeback_rate,chargeback_transactions,captured_transactions --group-by merchant,merchant__trade_name --start-time 2026-10-01 --end-time 2026-11-20 --order -chargeback_rate
+mf query --metrics chargeback_rate,chargeback_transactions,captured_transactions --group-by merchant,merchant__trade_name --start-time 2026-10-01 --end-time 2026-11-20 --order -chargeback_rate,merchant
 ```
 
 ## SQL gerado
@@ -60,7 +60,7 @@ ON
 GROUP BY
   COALESCE(subq_12.merchant, subq_13.merchant)
   , COALESCE(subq_12.merchant__trade_name, subq_13.merchant__trade_name)
-ORDER BY chargeback_rate DESC
+ORDER BY chargeback_rate DESC, merchant
 ```
 
 ## Resultado
@@ -73,19 +73,19 @@ M011        Eletro Mais                    0.0288462                           3
 M016        Sapataria Passo                0.017094                            2                      117
 M020        Brinquedos Ludo                0.0131579                           1                       76
 M010        Academia Forma                 0.00990099                          1                      101
-M007        Livraria Saber                 0.00961538                          1                      104
 M001        Padaria Sol                    0.00961538                          1                      104
+M007        Livraria Saber                 0.00961538                          1                      104
 M013        Bike Point                     0.00900901                          1                      111
+M002        Mercado Bom Preco              0                                   0                      115
+M003        Farmacia Vida                  0                                   0                      103
 M004        Loja Estilo                    0                                   0                      109
 M005        Pet Amigo                      0                                   0                       87
-M009        Otica Visao                    0                                   0                      101
-M018        Papelaria Traco                0                                   0                      100
-M014        Floricultura Rosa              0                                   0                      105
-M002        Mercado Bom Preco              0                                   0                      115
-M008        Cafe Central                   0                                   0                       96
-M012        Doceria Mel                    0                                   0                      114
-M019        Barbearia Navalha              0                                   0                      105
-M015        Moveis Lar                     0                                   0                      102
 M006        Auto Pecas Rota                0                                   0                      116
-M003        Farmacia Vida                  0                                   0                      103
+M008        Cafe Central                   0                                   0                       96
+M009        Otica Visao                    0                                   0                      101
+M012        Doceria Mel                    0                                   0                      114
+M014        Floricultura Rosa              0                                   0                      105
+M015        Moveis Lar                     0                                   0                      102
+M018        Papelaria Traco                0                                   0                      100
+M019        Barbearia Navalha              0                                   0                      105
 ```

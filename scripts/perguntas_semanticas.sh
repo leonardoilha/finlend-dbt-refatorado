@@ -42,7 +42,7 @@ rodar 1_pix_merchant_ultimo_mes "--metrics captured_transactions,captured_tpv_br
 # 2. Taxa de chargeback por merchant neste trimestre (01/10 a 20/11). O corte > 2% é
 #    aplicado sobre o resultado (ver SEMANTIC_NOTES.md: o filtro de métrica do MetricFlow
 #    ignora o intervalo de tempo).
-rodar 2_chargeback_trimestre "--metrics chargeback_rate,chargeback_transactions,captured_transactions --group-by merchant,merchant__trade_name --start-time 2026-10-01 --end-time 2026-11-20 --order -chargeback_rate"
+rodar 2_chargeback_trimestre "--metrics chargeback_rate,chargeback_transactions,captured_transactions --group-by merchant,merchant__trade_name --start-time 2026-10-01 --end-time 2026-11-20 --order -chargeback_rate,merchant"
 
 # 3. Receita de taxas na última semana (segunda 09/11 a domingo 15/11).
 rodar 3_taxas_ultima_semana "--metrics fee_revenue_brl,settlement_count --start-time 2026-11-09 --end-time 2026-11-15"

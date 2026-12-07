@@ -1,0 +1,31 @@
+version: 2
+
+models:
+  - name: stg_settlements
+    description: >
+      Grão: um repasse (settlement_id). Deduplicado pela entrega mais recente de cada
+      settlement_id.
+    columns:
+      - name: settlement_id
+        description: "Chave do repasse."
+        data_tests:
+          - unique
+          - not_null
+
+      - name: merchant_id
+        description: "Merchant que recebe o repasse."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_merchants')
+                field: merchant_id
+
+      - name: transaction_count
+        description: "Quantidade de transações cobertas pelo repasse."
+
+      - name: fee_amount_cents
+        description: "Taxa retida pela FinLend no repasse inteiro, em centavos."
+
+      - name: paid_at_utc
+        description: "Pagamento ao merchant (UTC). Nulo enquanto não pago."

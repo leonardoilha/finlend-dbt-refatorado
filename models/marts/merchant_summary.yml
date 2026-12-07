@@ -1,0 +1,16 @@
+version: 2
+
+models:
+  - name: merchant_summary
+    description: >
+      Grão: um merchant. Resumo de toda a história (sem filtro de período). Substitui o
+      merchant_summary legado com taxas sem fan-out e taxa de chargeback correta.
+    columns:
+      - name: merchant_id
+        description: "Chave primária do merchant."
+        data_tests:
+          - unique
+          - not_null
+
+      - name: chargeback_rate
+        description: "chargebacks / transações capturadas (ever captured). Sem filtro de período."

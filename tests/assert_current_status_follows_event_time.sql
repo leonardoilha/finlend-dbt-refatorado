@@ -1,34 +1,81 @@
 /*
-  Regra de negócio crítica: o status atual de uma transação é o do evento mais recente
-  por updated_at (desempate pela precedência do status), NUNCA o da última linha que
-  chegou (_ingested_at). No lote 1, 212 transações teriam status errado se ordenadas por
-  chegada (reentregas atrasadas de 'authorized').
+    Regra de negócio crítica: o status atual de uma transação é o do evento mais recente
+    por updated_at (desempate pela precedência do status), NUNCA o da última linha que
+    chegou (_ingested_at). No lote 1, 212 transações teriam status errado se ordenadas por
+    chegada (reentregas atrasadas de 'authorized').
 
-  Recalcula o estado de forma independente (ROW_NUMBER sobre a fonte, sem as agregações
-  do fato) e compara conjunto de transações + status atual. Também pega perda ou
-  duplicação de transações no fato, inclusive após cargas incrementais.
+    Recalcula o estado de forma independente (row_number sobre a fonte, sem as agregações
+    do fato) e compara conjunto de transações + status atual. Também pega perda ou
+    duplicação de transações no fato, inclusive após cargas incrementais.
+    Ver docs/adr/0003-grao-e-status-atual-por-updated-at.md.
 */
-with expected as (
-    select transaction_id, status as current_status
-    from (
-        select
-            transaction_id,
-            status,
-            row_number() over (
-                partition by transaction_id
-                order by status_changed_at_utc desc, status_rank desc
-            ) as rn
+with
+    status_events as (
+        select *
         from {{ ref('stg_transactions__status_events') }}
         where not is_test
     )
-    where rn = 1
-),
 
-actual as (
-    select transaction_id, current_status
-    from {{ ref('fct_transactions') }}
-)
+    , transactions as (
+        select *
+        from {{ ref('fct_transactions') }}
+    )
 
-select 'faltando_no_fato' as problema, * from (select * from expected except select * from actual)
-union all
-select 'sobrando_no_fato' as problema, * from (select * from actual except select * from expected)
+    , ranked_events as (
+        select
+            transaction_id
+            , status
+            , row_number() over (
+                partition by transaction_id
+                order by status_changed_at_utc desc, status_rank desc
+            ) as event_rank
+        from status_events
+    )
+
+    , expected as (
+        select
+            transaction_id
+            , status as current_status
+        from ranked_events
+        where event_rank = 1
+    )
+
+    , actual as (
+        select
+            transaction_id
+            , current_status
+        from transactions
+    )
+
+    , missing_in_fact as (
+        select *
+        from expected
+        except
+        select *
+        from actual
+    )
+
+    , extra_in_fact as (
+        select *
+        from actual
+        except
+        select *
+        from expected
+    )
+
+    , final as (
+        select
+            'faltando_no_fato' as problema
+            , *
+        from missing_in_fact
+
+        union all
+
+        select
+            'sobrando_no_fato' as problema
+            , *
+        from extra_in_fact
+    )
+
+select *
+from final

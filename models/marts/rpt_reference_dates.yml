@@ -1,0 +1,14 @@
+version: 2
+
+models:
+  - name: rpt_reference_dates
+    description: >
+      Grão: uma linha. Relógio oficial para perguntas relativas: agora = maior _ingested_at
+      de raw.transactions, em horário de Brasília, com os limites de hoje, semana, mês e
+      trimestre já calculados.
+    columns:
+      - name: reference_id
+        description: "Chave técnica da linha única (sempre 1)."
+        data_tests:
+          - unique
+          - not_null
