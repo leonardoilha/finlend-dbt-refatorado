@@ -376,32 +376,59 @@ que foi descartado e o que ainda precisa ser decidido.
 
 ### Uso de IA
 
-<!-- Leonardo: esta seção precisa refletir o SEU uso real. O texto abaixo descreve os pontos
-em que a primeira resposta da IA estava errada durante a construção; ajuste à sua voz. -->
+Usei o Claude (Anthropic) como par de programação durante todo o desafio. Divisão do
+trabalho, sem exagerar nenhum dos lados:
 
-Usei o Claude (Anthropic) como par de programação para perfilar os dados, escrever a
-primeira versão dos modelos e YAMLs, e revisar texto. Todo número dos documentos foi
-recalculado por uma consulta independente antes de entrar. Pontos em que a resposta da IA
-estava errada ou incompleta e precisei intervir:
+- **A IA executou:** perfilou os dados, escreveu a primeira versão dos modelos, testes, YAMLs,
+  scripts e documentos, e rodou as verificações (build, prova da invariante, validação
+  BigQuery) a cada mudança.
+- **Eu conduzi as decisões:** discuti cada decisão estrutural uma a uma, sempre pedindo os
+  números reais dos dados antes de aceitar, e mudei o rumo do projeto em vários pontos. Cada
+  mudança de rumo virou um ADR em [`docs/adr/`](docs/adr/README.md). Nenhum número entrou nos
+  documentos sem ser recalculado por uma consulta independente.
 
-1. **"`amount_cents / 100` é divisão inteira."** É o diagnóstico mais comum para esse
-   código, e é falso: no BigQuery e no DuckDB, `/` entre inteiros devolve FLOAT64. O problema
-   real é dinheiro em ponto flutuante, que é menos grave. Rebaixei de crítico para baixo.
-2. **Dedup pela última linha que chegou.** A primeira proposta de correção do grão foi
-   `ROW_NUMBER() ... ORDER BY _ingested_at DESC`. Nos dados, isso erra o status de 212
-   transações. Troquei para `updated_at` e escrevi um teste singular para essa regra.
-3. **Janela incremental em `created_at`.** A sugestão inicial era reprocessar os últimos N
-   dias de `created_at`. Medindo, uma janela de 3 dias perderia 29 transações do lote 2 e uma
-   de 7 dias, 10. A janela passou a ser sobre `_ingested_at`, com agregações idempotentes.
-4. **Filtro de métrica no MetricFlow.** A consulta sugerida para a pergunta 2
-   (`--where "{{ Metric('chargeback_rate', ...) }} > 0.02"`) rodou sem erro e devolveu um
-   merchant errado, porque o filtro calcula a métrica sobre toda a história. Só apareceu
-   porque conferi com SQL independente. Virou a armadilha 6 do SEMANTIC_NOTES.
-5. **Nome do merchant no fato.** Desnormalizar `trade_name` no fato parecia conveniente para
-   o agente, mas quebraria a invariante da Parte 4 (1.141 linhas divergentes). O nome ficou
-   na dimensão.
-6. **Config de partição.** A IA manteve o `partition_by` em formato BigQuery, que o
-   dbt-duckdb atual recusa. Condicionei ao adaptador.
+**Decisões que mudaram por intervenção minha**
+
+| Ponto | Primeira versão | O que eu propus | Por quê | ADR |
+|---|---|---|---|---|
+| Colunas UTC no fato | `fct_transactions` com 40 colunas, `*_utc` e `*_brt` lado a lado | Estado em UTC numa camada intermediate; o fato só com Brasília (34 colunas) | Quem consulta o fato fora da camada semântica não pode cortar o dia em UTC (1.460 de 6.973 vendas cairiam no dia errado) | [0015](docs/adr/0015-intermediate-utc-e-marts-em-brasilia.md) |
+| Linha que chega fora da janela do incremental | Full refresh semanal às cegas | Teste de reconciliação diário + full refresh só da cadeia afetada, e só quando acusar | Corrige em até 24h em vez de 7 dias e só paga o rebuild quando há erro (~US$ 12/mês de teste ⚠️) | [0016](docs/adr/0016-reconciliacao-diaria-do-incremental.md) |
+| Taxa de chargeback | Só por coorte | O agente mostra coorte e evento lado a lado e pergunta qual regra a pessoa quer | No trimestre, 2 merchants passam de 2% por coorte e 6 por evento; a regra é de Risco/produto, não do modelo | [0017](docs/adr/0017-chargeback-duas-regras-e-agente-pergunta.md) |
+| Cadência e SLO | SLO único; discussão sobre rodar mais vezes | Medir o ganho antes: 15 → 10 min dá só −3,9 min de p95 para +50% de execuções; manter 15 min e separar o SLO do dbt do SLO do ingestor | O atraso dominante é o do ingestor (p95 29 min) | [0018](docs/adr/0018-orquestracao-dbt-cloud-e-slo.md) |
+| Limite do MERGE | 35 dias sem justificativa escrita | Questionei por que não 30 | Medido: com 30 dias, 403 repasses de crédito (D+30, chegam com 31 dias) esperariam o diário; com 35, nenhum | [0018](docs/adr/0018-orquestracao-dbt-cloud-e-slo.md) |
+| Ferramenta de orquestração | dbt Cloud ou Airflow em aberto | dbt Cloud, com os jobs como código | Domino o dbt e consigo sustentar a operação; jobs revisados por PR | [0018](docs/adr/0018-orquestracao-dbt-cloud-e-slo.md) |
+| Dialeto | Recomendação de manter só DuckDB | Mesmo código para DuckDB e BigQuery, com macros e validação na CI | A produção é BigQuery; a semana de domingo do BigQuery mudaria a pergunta 3 sem erro | [0013](docs/adr/0013-escopo-de-compatibilidade-com-bigquery.md) |
+| Estilo de código | Estilo próprio da primeira versão | Adotar o estilo do [academy-dbt](https://github.com/leonardoilha-indicium/academy-dbt), só formatação e estrutura, sem prefixos de tipo nas colunas (`vl_`, `nk_`) | Padrão que já uso; prefixos renomeariam todas as colunas e as métricas sem ganho para o desafio | [0002](docs/adr/0002-codestyle-academy-dbt.md), [0011](docs/adr/0011-prefixos-de-coluna.md) |
+| Histórico de status | Só o estado atual | Fato de intervalos `valid_from` / `valid_to` | Responder "quanto tempo ficou autorizada" sem reprocessar o raw | [0012](docs/adr/0012-historico-de-status-com-valid-from-valid-to.md) |
+| Taxa devolvida no estorno | Pergunta em aberto no README | Medir a exposição (taxa em risco) e marcar repasse de venda já desfeita | R$ 662,91 em risco e 115 vendas desfeitas repassadas; o financeiro precisa ver o número | [0014](docs/adr/0014-taxa-em-risco-e-repasse-de-venda-estornada.md) |
+
+**Respostas da IA que estavam erradas e foram corrigidas**
+
+1. **"`amount_cents / 100` é divisão inteira."** É o diagnóstico mais comum para esse código,
+   e é falso: no BigQuery e no DuckDB, `/` entre inteiros devolve FLOAT64. O problema real é
+   dinheiro em ponto flutuante, que é menos grave. Rebaixado de crítico para baixo.
+2. **Dedup pela última linha que chegou.** A primeira proposta foi `ROW_NUMBER() ... ORDER BY
+   _ingested_at DESC`, que erra o status de 212 transações. Passou para `updated_at`, com
+   teste singular.
+3. **Janela incremental em `created_at`.** Medido no lote 2, uma janela de 3 dias perderia 43
+   transações e uma de 7 dias, 12. A janela é sobre `_ingested_at`. (A primeira versão do
+   ADR-0006 trazia 29 e 10; a recontagem está no ADR-0016.)
+4. **Filtro de métrica no MetricFlow.** `--where "{{ Metric('chargeback_rate', ...) }} > 0.02"`
+   rodou sem erro e devolveu um merchant errado, porque calcula a métrica sobre toda a
+   história. Só apareceu na conferência com SQL independente (armadilha 6 do SEMANTIC_NOTES).
+5. **Nome do merchant no fato.** Desnormalizar `trade_name` quebraria a invariante da Parte 4
+   (1.141 linhas divergentes). O nome ficou na dimensão.
+6. **Config de partição.** O `partition_by` no formato BigQuery era recusado pelo dbt-duckdb.
+   Condicionado ao adaptador.
+7. **MERGE limitado sem filtrar a origem.** Limitar o destino aos últimos 35 dias sem filtrar a
+   origem faria o MERGE inserir de novo as vendas antigas (duplicadas). Pego ao escrever o
+   cenário de produção na prova da invariante, que hoje cobre esse caso.
+8. **Job de 15 min sem o relógio.** A primeira seleção do job (`int_transactions+`) deixava
+   `rpt_reference_dates` de fora: o "agora" do agente ficaria parado até a execução diária.
+   O job passou a rodar o DAG inteiro, menos o time spine e os testes `full_scan`.
+9. **Leitura da int no BigQuery.** A primeira estimativa dizia que a int era lida só pelas
+   transações afetadas; na verdade o fato filtra a int por `_ingested_at`, que não é coluna de
+   partição. Registrado como ponto de atenção no ADR-0018.
 
 ### O que faria com mais tempo (em ordem)
 
