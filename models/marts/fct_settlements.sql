@@ -35,7 +35,7 @@ with
             , {{ cents_to_brl('gross_amount_cents') }} as gross_amount_brl
             , {{ cents_to_brl('fee_amount_cents') }} as fee_amount_brl
             , {{ cents_to_brl('net_amount_cents') }} as net_amount_brl
-            , round(fee_amount_cents::double / nullif(gross_amount_cents, 0), 4) as effective_fee_rate
+            , round({{ safe_divide('fee_amount_cents', 'gross_amount_cents') }}, 4) as effective_fee_rate
             , _ingested_at
         from settlements
     )

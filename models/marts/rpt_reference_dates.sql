@@ -31,15 +31,15 @@ with
             , as_of_brt
             , today_brt
             -- semana: segunda a domingo; "última semana" = semana completa anterior
-            , cast(date_trunc('week', today_brt) as date) as current_week_start
-            , cast(date_trunc('week', today_brt) - interval 7 day as date) as previous_week_start
-            , cast(date_trunc('week', today_brt) - interval 1 day as date) as previous_week_end
+            , {{ period_start('week', 'today_brt') }} as current_week_start
+            , cast({{ period_start('week', 'today_brt') }} - interval 7 day as date) as previous_week_start
+            , cast({{ period_start('week', 'today_brt') }} - interval 1 day as date) as previous_week_end
             -- mês: "último mês" = mês-calendário completo anterior
-            , cast(date_trunc('month', today_brt) as date) as current_month_start
-            , cast(date_trunc('month', today_brt) - interval 1 month as date) as previous_month_start
-            , cast(date_trunc('month', today_brt) - interval 1 day as date) as previous_month_end
+            , {{ period_start('month', 'today_brt') }} as current_month_start
+            , cast({{ period_start('month', 'today_brt') }} - interval 1 month as date) as previous_month_start
+            , cast({{ period_start('month', 'today_brt') }} - interval 1 day as date) as previous_month_end
             -- trimestre: "este trimestre" = do início do trimestre até hoje
-            , cast(date_trunc('quarter', today_brt) as date) as current_quarter_start
+            , {{ period_start('quarter', 'today_brt') }} as current_quarter_start
         from local_time
     )
 

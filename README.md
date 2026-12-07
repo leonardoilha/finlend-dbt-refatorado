@@ -25,6 +25,9 @@ dbt build                                # 11 modelos + 84 testes (esperado: 1 a
 ./scripts/perguntas_semanticas.sh        # Parte 3: as 5 perguntas no MetricFlow -> resultados/
 python scripts/provar_invariante.py      # Parte 4: incremental == full refresh (sai 1 se diferente)
 
+# Opcional, em outro ambiente: SQL compilado para BigQuery é válido (sem conexão)
+# pip install -r requirements-bigquery.txt && python scripts/validar_bigquery.py
+
 # Opcional: medir o legado (Parte 1)
 dbt run -s tag:legacy --vars '{enable_legacy: true}'
 python scripts/demonstrar_nao_determinismo.py
@@ -236,19 +239,21 @@ fct_transactions   PARTITION BY created_date_brt    CLUSTER BY merchant_id, paym
 fct_settlements    PARTITION BY settlement_date     CLUSTER BY merchant_id
 ```
 
-Esses configs já estão nos modelos, condicionados a `target.type == 'bigquery'`. Diferenças
-de dialeto: `DATETIME(ts, 'America/Sao_Paulo')` no lugar de `AT TIME ZONE` (já na macro
-`to_business_tz`), `TIMESTAMP_SUB(ts, INTERVAL 3 HOUR)` na marca d'água (já na macro
-`subtract_hours`), `ARRAY_AGG(status ORDER BY updated_at DESC, rank DESC LIMIT 1)[OFFSET(0)]`
-no lugar de `arg_max`, `UNNEST` na ponte e `NUMERIC` no lugar de `DECIMAL(18,2)`.
+Esses configs já estão nos modelos, condicionados a `target.type == 'bigquery'`. Além disso,
+**o mesmo código compila para os dois bancos**: cada diferença de dialeto é uma macro com
+`adapter.dispatch` (tabela completa no [ADR-0013](docs/adr/0013-escopo-de-compatibilidade-com-bigquery.md)).
+As principais: `DATETIME(ts, 'America/Sao_Paulo')` no lugar de `AT TIME ZONE` (`to_business_tz`),
+`TIMESTAMP_SUB(ts, INTERVAL 3 HOUR)` na marca d'água (`subtract_hours`),
+`ARRAY_AGG(status ORDER BY updated_at DESC, rank DESC LIMIT 1)[SAFE_OFFSET(0)]` no lugar de
+`arg_max` (`arg_max_by`), `CROSS JOIN UNNEST` na ponte e `NUMERIC` no lugar de `DECIMAL(18,2)`.
 
 **Pegadinha que muda número sem dar erro:** no BigQuery, `DATE_TRUNC(d, WEEK)` começa a semana
-no **domingo**. O relógio (`rpt_reference_dates`) usa semana de segunda a domingo; a tradução
-correta é `DATE_TRUNC(today_brt, WEEK(MONDAY))`. Com a tradução literal, a "última semana" do
-lote 1 viraria 08 a 14/11 em vez de 09 a 15/11, e a pergunta 3 daria outro valor.
+no **domingo**. A macro `period_start` usa `WEEK(MONDAY)`; com a tradução literal, a "última
+semana" do lote 1 viraria 08 a 14/11 em vez de 09 a 15/11, e a pergunta 3 daria outro valor.
 
-O código roda e é testado só no DuckDB, como o enunciado pede; o BigQuery está registrado aqui e
-nos configs condicionados ao adaptador (ver [ADR-0013](docs/adr/0013-escopo-de-compatibilidade-com-bigquery.md)).
+Como não há BigQuery no desafio, `scripts/validar_bigquery.py` compila o projeto para o
+adaptador bigquery sem conexão e confere o SQL gerado (parser do sqlglot no dialeto BigQuery e
+lista de funções só do DuckDB). Roda na CI. É validação de sintaxe, não de execução.
 
 **Quanto cada execução escanearia.** O lote 1 é pequeno demais para medir, então estimo com
 um cenário ilustrativo de **1 milhão de transações por dia** (cerca de 2 eventos por

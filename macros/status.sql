@@ -16,5 +16,13 @@
 
 {# Centavos (INT) para reais com precisão decimal. No BigQuery: NUMERIC. #}
 {% macro cents_to_brl(column) -%}
+    {{ return(adapter.dispatch('cents_to_brl')(column)) }}
+{%- endmacro %}
+
+{% macro default__cents_to_brl(column) -%}
     cast({{ column }} as decimal(18, 2)) / 100
+{%- endmacro %}
+
+{% macro bigquery__cents_to_brl(column) -%}
+    cast({{ column }} as numeric) / 100
 {%- endmacro %}

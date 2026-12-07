@@ -8,7 +8,7 @@
     O estado de uma transação é uma "dobra" dos seus eventos de status com agregações
     associativas e idempotentes:
         - atributos imutáveis (merchant, cliente, valor, created_at): min()
-        - status atual: arg_max(status, (updated_at, precedência)) -> ordena por updated_at,
+        - status atual: arg_max_by(status, [updated_at, precedência]) -> ordena por updated_at,
           nunca pela ordem de chegada
         - momento de cada status (captured_at, refunded_at...): min(updated_at) filtrado
         - _last_ingested_at: max(_ingested_at)
@@ -95,7 +95,7 @@ with
             , min(installments) as installments
             , min(amount_cents) as amount_cents
             , min(created_at_utc) as created_at_utc
-            , arg_max(status, struct_pack(t := status_changed_at_utc, r := status_rank)) as current_status
+            , {{ arg_max_by('status', ['status_changed_at_utc', 'status_rank']) }} as current_status
             , max(status_changed_at_utc) as last_status_changed_at_utc
             {%- for s in status_cols %}
             , min(case when status = '{{ s }}' then status_changed_at_utc end) as {{ s }}_at_utc
@@ -112,7 +112,7 @@ with
         select transaction_id
         from new_partials
 
-        union
+        union distinct
 
         select transaction_id
         from settlement_transactions
@@ -166,10 +166,7 @@ with
             , min(installments) as installments
             , min(amount_cents) as amount_cents
             , min(created_at_utc) as created_at_utc
-            , arg_max(
-                current_status
-                , struct_pack(t := last_status_changed_at_utc, r := {{ status_rank('current_status') }})
-            ) as current_status
+            , {{ arg_max_by('current_status', ['last_status_changed_at_utc', status_rank('current_status')]) }} as current_status
             , max(last_status_changed_at_utc) as last_status_changed_at_utc
             {%- for s in status_cols %}
             , min({{ s }}_at_utc) as {{ s }}_at_utc

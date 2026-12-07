@@ -50,7 +50,7 @@ with
     , missing_in_fact as (
         select *
         from expected
-        except
+        except distinct
         select *
         from actual
     )
@@ -58,7 +58,7 @@ with
     , extra_in_fact as (
         select *
         from actual
-        except
+        except distinct
         select *
         from expected
     )

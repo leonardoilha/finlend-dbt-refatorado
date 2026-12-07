@@ -16,7 +16,7 @@ with
     , current_rows as (
         select
             transaction_id
-            , count(*) filter (where is_current) as current_count
+            , count(case when is_current then 1 end) as current_count
         from history
         group by transaction_id
     )

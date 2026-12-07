@@ -134,6 +134,7 @@ flowchart TD
 | Repasse que chega antes da transação | ✅ Buscar na ponte inteira | Só repasses novos | 17 casos no lote 1 | [0006](adr/0006-incremental-por-ingested-at.md) |
 | Prova da invariante | ✅ Script com dois bancos independentes | Teste dbt único | O teste vê só um banco; a invariante compara dois caminhos | [0006](adr/0006-incremental-por-ingested-at.md) |
 | Partições antigas no BigQuery | 🟡 `incremental_predicates` de 35 dias + execução diária sem limite | Sempre sem limite; full refresh diário | MERGE em partição antiga custa caro 96 vezes por dia | [0008](adr/0008-orquestracao-e-slo-de-15-minutos.md) |
+| Código para DuckDB e BigQuery | ✅ Mesmo código, macros com dispatch, validação de sintaxe BigQuery sem conexão na CI | Só DuckDB + README (recomendação inicial); `if target.type` nos modelos; dois projetos | Escolha do Leonardo; a semana de domingo do BigQuery mudaria a pergunta 3 sem erro | [0013](adr/0013-escopo-de-compatibilidade-com-bigquery.md) |
 | O que é "pronto" para o near real time | 🟡 SLO: ≤ 15 min em 95% das execuções; defasagem ≤ 30 min em 95% ⚠️ | 100% das execuções; SLO por horário da transação | 100% vira alerta ignorado; o atraso do ingestor (p95 29 min) não é do dbt | [0008](adr/0008-orquestracao-e-slo-de-15-minutos.md) |
 
 **Critério de sucesso da etapa:** `provar_invariante.py` com 0 linhas de diferença nas quatro
