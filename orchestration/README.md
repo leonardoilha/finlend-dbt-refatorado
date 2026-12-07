@@ -5,28 +5,81 @@ estão definidos como código em [`dbt_cloud/jobs.yml`](dbt_cloud/jobs.yml), no 
 [dbt-jobs-as-code](https://github.com/dbt-labs/dbt-jobs-as-code) (ferramenta da dbt Labs). Com
 isso, mudar um job é um PR revisado, e não um clique na interface.
 
+## Visão geral
+
+```mermaid
+flowchart LR
+    ING["Ingestor<br/>grava raw.transactions<br/>e raw.settlements"] --> RAW[("raw")]
+    RAW --> J15["Job 15 min<br/>*/15 * * * *"]
+    RAW --> JD["Job Diário 3h<br/>0 6 * * * UTC"]
+    JD -->|"terminou com erro<br/>status 20"| JC["Job Correção"]
+    J15 --> MARTS[("marts<br/>fct_transactions, fct_settlements,<br/>rpt_reference_dates ...")]
+    JD --> MARTS
+    JC --> MARTS
+    MARTS --> SEM["Camada semântica<br/>MetricFlow"] --> AG["Agente de IA<br/>dados até HH:MM"]
+    PR["Pull request"] --> JCI["Job CI Slim<br/>+ GitHub Actions"]
+    LOCK{{"Lock: um job por vez<br/>no ambiente prod"}} -.- J15 & JD & JC
 ```
-                        dbt Cloud (ambiente prod; um job por vez = lock)
- ┌──────────────────────────────────────────────────────────────────────────────────┐
- │ FinLend - 15 min        */15 * * * *                                             │
- │   1. dbt source freshness        (6h sem dados -> erro, para aqui, alerta)       │
- │   2. dbt build --exclude tag:full_scan metricflow_time_spine                     │
- │        --vars '{limit_merge_days: 35}'   (inclui o relógio rpt_reference_dates)  │
- ├──────────────────────────────────────────────────────────────────────────────────┤
- │ FinLend - Diário 3h     0 6 * * *  (03:00 em Brasília)                           │
- │   1. dbt build --vars '{incremental_lookback_hours: 27,                          │
- │                         reconciliation_severity: error}'                         │
- │          │ terminou com erro (status 20)?                                        │
- │          v                                                                       │
- │ FinLend - Correção      disparado pelo fim do Diário com erro                    │
- │   1. dbt build --full-refresh -s int_transactions+ fct_transaction_status_history+│
- │   2. dbt test -s tag:reconciliation   (ainda diverge -> falha e alerta)          │
- ├──────────────────────────────────────────────────────────────────────────────────┤
- │ FinLend - CI (Slim)     a cada PR: dbt build -s state:modified+ (defer em prod)  │
- └──────────────────────────────────────────────────────────────────────────────────┘
- GitHub Actions (.github/workflows/ci.yml): build do lote 1, prova da invariante,
- demonstração da reconciliação e validação BigQuery em cada PR.
+
+## Job 15 min: o near real time
+
+```mermaid
+flowchart TD
+    S(["Agendador<br/>a cada 15 min"]) --> F["1. dbt source freshness<br/>raw.transactions"]
+    F --> FQ{"Último _ingested_at<br/>há quanto tempo?"}
+    FQ -->|"menos de 1h"| B
+    FQ -->|"1h a 6h: aviso"| B
+    FQ -->|"mais de 6h: erro"| A1["Para aqui e alerta:<br/>ingestor parado,<br/>não gasta o build"]
+    B["2. dbt build<br/>DAG inteiro menos time spine<br/>e testes full_scan"] --> INT["int_transactions<br/>incremental, UTC,<br/>marca d'água _ingested_at - 3h"]
+    INT --> FCT["fct_transactions<br/>MERGE só nas partições<br/>dos últimos 35 dias"]
+    B --> OUT["fct_settlements, histórico de status,<br/>dim_merchants, rpt_reference_dates"]
+    FCT --> T{"Testes error<br/>passaram?"}
+    OUT --> T
+    T -->|"sim"| OK(["Pronto: agente vê<br/>dados até HH:MM"])
+    T -->|"não"| A2["Alerta no canal de dados<br/>retry 2x"]
+    FCT -.->|"vendas com mais de 35 dias"| ADI["Ficam para o Diário<br/>no máximo 24h"]
 ```
+
+**Por que 35 dias:** o crédito repassa em D+30 e o vínculo com o repasse chega quando a venda
+tem 30 ou 31 dias. Com 30 dias, 403 repasses por lote esperariam o diário; com 35, nenhum.
+
+## Job Diário 3h e Job Correção: a rede de segurança
+
+```mermaid
+flowchart TD
+    S(["Agendador<br/>03:00 em Brasília"]) --> B["1. dbt build completo<br/>sem limite de partições<br/>lookback de 27h"]
+    B --> AP["Aplica o que o 15 min adiou<br/>vendas com mais de 35 dias"]
+    B --> TT["Todos os testes,<br/>inclusive full_scan"]
+    TT --> R{"Reconciliação<br/>estado salvo = recálculo da fonte?<br/>severidade error"}
+    R -->|"sim"| OK(["Diário OK"])
+    R -->|"não: job falha"| C["Job Correção<br/>disparado pelo erro do Diário"]
+    C --> FR["dbt build --full-refresh<br/>int_transactions+ e<br/>fct_transaction_status_history+"]
+    FR --> R2{"Reconciliação<br/>de novo"}
+    R2 -->|"zerou"| OK2(["Corrigido em até 24h"])
+    R2 -->|"ainda diverge"| AL["Alerta: investigar<br/>a fonte ou o ingestor"]
+```
+
+O que a reconciliação pega: uma linha que chegou com `_ingested_at` antigo, por exemplo um
+backfill que grava o horário original, fica fora do incremental. Na demonstração
+(`scripts/demonstrar_reconciliacao.py`), um estorno nessa situação é acusado e corrigido.
+
+## Um dia na produção
+
+```mermaid
+gantt
+    title Execuções num dia (horário de Brasília)
+    dateFormat HH:mm
+    axisFormat %H:%M
+    section 15 min
+    96 execuções de 15 em 15 min :active, 00:00, 24h
+    section Diário
+    Build completo e reconciliação :crit, 03:00, 30m
+    section Correção
+    Só se o Diário falhar :03:30, 30m
+```
+
+Enquanto o Diário roda, a execução de 15 min espera na fila (lock da dbt Cloud) e roda logo
+depois.
 
 | Job | Quando | O que garante |
 |---|---|---|

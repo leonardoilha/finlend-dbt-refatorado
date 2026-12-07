@@ -64,7 +64,7 @@ sempre responde com "dados até HH:MM" (`rpt_reference_dates`).
 ```
 
 - **Código dos jobs:** [`orchestration/dbt_cloud/jobs.yml`](../../orchestration/dbt_cloud/jobs.yml)
-  (formato dbt-jobs-as-code; aplicado com `plan`/`sync`). Desenho e equivalente local em
+  (formato dbt-jobs-as-code; aplicado com `plan`/`sync`). Diagramas Mermaid de cada job e equivalente local em
   [`orchestration/README.md`](../../orchestration/README.md).
 - **O job de 15 min roda o DAG inteiro** (menos o time spine estático e os testes `full_scan`),
   e não só `int_transactions+`: o relógio `rpt_reference_dates`, o histórico de status e
