@@ -1,0 +1,178 @@
+# Roadmap e mapa de decisões
+
+Este documento mostra, etapa por etapa do desafio, **qual pergunta precisava de resposta, o que
+escolhemos, o que descartamos e por quê**. Cada decisão aponta para o ADR que a detalha
+(contexto, critério de sucesso, definition of done e plano de execução) em
+[`docs/adr/`](adr/README.md). No fim estão as decisões que **ainda precisamos tomar**.
+
+Legenda de status: ✅ decidida e implementada · 🟡 proposta (desenhada, não implementada) ·
+⚠️ suposição que precisa de validação com o negócio.
+
+## Visão geral
+
+```mermaid
+flowchart LR
+    P0["0. Ler os dados<br/>antes do código"] --> P1["1. Diagnóstico<br/>medido no lote 1"]
+    P1 --> P2["2. Refatorar<br/>top 3 problemas"]
+    P2 --> P3["3. Camada semântica<br/>para o agente"]
+    P2 --> P4["4. Incremental<br/>15 min"]
+    P4 --> P3
+    P3 --> P5["5. Decisões<br/>README + ADRs"]
+    P4 --> P6["6. Extra: custo<br/>e orquestração"]
+    T["Transversal: estilo (ADR-0002),<br/>CI (ADR-0009)"] -.-> P2 & P3 & P4
+```
+
+**Ordem de prioridade usada:** primeiro o que muda número publicado sem ninguém perceber;
+depois o que bloqueia as Partes 3 e 4; por último custo e higiene. O enunciado pede prioridade
+nas Partes 2, 3 e 4 e o fato foi desenhado já pensando no incremental, porque é isso que torna
+a invariante demonstrável.
+
+---
+
+## Etapa 0 — Por onde começar
+
+| Pergunta | Escolha | Alternativas descartadas | Por quê |
+|---|---|---|---|
+| Começar pelo código legado ou pelos dados? | ✅ Perfilar os parquets primeiro | Ler o legado e corrigir o que parece errado | As armadilhas que importam não estão no enunciado: 156 reentregas, 212 transações fora de ordem, 17 repasses antes da transação, 3 merchants renomeados. Só aparecem nos dados |
+| Diagnosticar por opinião ou por medida? | ✅ Rodar o legado no DuckDB e medir cada problema | Listar problemas lendo o SQL | "Os números nunca batem" só convence com número: o mesmo dado dá R$ 612 mil ou R$ 530 mil |
+
+## Etapa 1 — Diagnóstico
+
+```mermaid
+flowchart TD
+    A{"O problema muda um<br/>número publicado?"} -->|sim, em silêncio| B{"Outros problemas<br/>dependem dele?"}
+    A -->|não| C["Higiene ou custo:<br/>entra onde for barato"]
+    B -->|sim| D["Top 3: grão/status,<br/>fan-out de taxa, fuso"]
+    B -->|não| E["Corrigido junto:<br/>definição de receita,<br/>taxa de chargeback"]
+    C --> F["Custo: resolvido<br/>pelo incremental (Parte 4)"]
+```
+
+| Pergunta | Escolha | Alternativas descartadas | Por quê |
+|---|---|---|---|
+| Como ordenar os 12 problemas? | ✅ Gravidade no número de negócio, depois dependência | Ordem do código; gravidade técnica | Um erro que quebra o build é visto na hora; um número errado é publicado |
+| `amount_cents / 100` é divisão inteira? | ✅ Não: rebaixado para baixa gravidade | Tratar como crítico (diagnóstico comum) | No BigQuery e no DuckDB `/` entre inteiros devolve FLOAT64. O problema real é dinheiro em float |
+| Custo é top 3? | ✅ Não, é resolvido pela Parte 4 | Incluir no top 3 | Gasto alto não engana ninguém; número errado sim |
+
+## Etapa 2 — Refatoração seletiva
+
+```mermaid
+flowchart TD
+    S{"Qual é o status atual<br/>de uma transação?"} -->|"última linha que chegou<br/>(_ingested_at)"| X1["❌ erra 212 transações"]
+    S -->|"evento mais recente<br/>(updated_at + precedência)"| OK1["✅ ADR-0003"]
+    R{"Onde mora a taxa?"} -->|"em cada transação<br/>(join com o repasse)"| X2["❌ 2,93x a receita real"]
+    R -->|"rateio por valor"| X3["❌ número inventado"]
+    R -->|"no repasse + ponte"| OK2["✅ ADR-0004"]
+    T{"Qual é o dia?"} -->|"date() em UTC"| X4["❌ 20,9% no dia errado"]
+    T -->|"offset fixo -3h"| X5["❌ frágil, sem intenção"]
+    T -->|"macro com fuso,<br/>colunas _utc e _brt"| OK3["✅ ADR-0005"]
+```
+
+| Pergunta | Escolha | Alternativas descartadas | Por quê | ADR |
+|---|---|---|---|---|
+| Grão do fato principal | ✅ Uma linha por transação, estado atual | Tabela de eventos como fato; snapshot SCD 2 | O agente erraria o dedup; histórico de status não foi pedido | [0003](adr/0003-grao-e-status-atual-por-updated-at.md) |
+| Como escolher o status atual | ✅ `arg_max` por `updated_at`, desempate por precedência | `row_number` por `_ingested_at` | Medido: erra 212 transações | [0003](adr/0003-grao-e-status-atual-por-updated-at.md) |
+| Deduplicar no staging ou no fato | ✅ No fato, com agregações idempotentes | Dedup no staging | O incremental precisaria reler tudo ou deduplicar duas vezes | [0003](adr/0003-grao-e-status-atual-por-updated-at.md) |
+| O que é "receita" da FinLend | ✅ Taxas dos repasses ⚠️ | TPV (como o legado) | O enunciado diz que a taxa é "retida pela FinLend" | [0004](adr/0004-receita-de-taxas-no-grao-do-repasse.md) |
+| Como ligar transação e repasse | ✅ Ponte com join por igualdade | `in unnest()`; `distinct` em cima do fan-out | Cross join filtrado no BigQuery; `distinct` em valor é frágil | [0004](adr/0004-receita-de-taxas-no-grao-do-repasse.md) |
+| Quando reconhecer a taxa | ✅ `settlement_date` ⚠️ | `paid_at` | A taxa é retida no repasse; `paid_at` é o pagamento ao merchant | [0004](adr/0004-receita-de-taxas-no-grao-do-repasse.md) |
+| Fuso e corte do dia | ✅ America/Sao_Paulo via macro com dispatch | Converter no BI; offset fixo; converter no staging | Um único ponto de conversão, testável, com dialeto BigQuery pronto | [0005](adr/0005-datas-de-negocio-em-brasilia.md) |
+| Histórico do merchant | ✅ SCD 1; 🟡 snapshot SCD 2 depois | Nome no fato; agrupar por nome | Nome no fato quebra a invariante; a fonte não tem histórico | [0010](adr/0010-historico-de-merchants.md) |
+| Estilo de código | ✅ academy-dbt (formatação e estrutura) | Estilo misto; guia da dbt Labs; SQLFluff agora | Padrão que o Leonardo pratica; SQLFluff fica para o CI | [0002](adr/0002-codestyle-academy-dbt.md) |
+| Prefixos de coluna (`vl_`, `nk_`...) | Não adotar na entrega | Renomear tudo | Mexe em todos os arquivos e nos resultados já conferidos | [0011](adr/0011-prefixos-de-coluna.md) |
+
+**Critério de sucesso da etapa:** `dbt build` sem erro no lote 1 (77 testes ok + 1 aviso
+intencional de repasse que chega antes da transação), teste singular de status recalculado
+sem divergência, conciliação de taxas fonte = fato = resumo.
+
+## Etapa 3 — Camada semântica para IA
+
+```mermaid
+flowchart TD
+    F{"Ferramenta"} -->|"Cube"| X1["❌ precisa de servidor;<br/>reprodução mais difícil"]
+    F -->|"MetricFlow no projeto dbt"| OK1["✅ ADR-0007"]
+    C{"Taxa de chargeback:<br/>qual período?"} -->|"data do chargeback"| X2["❌ numerador e denominador<br/>de transações diferentes"]
+    C -->|"coorte (data da venda)"| OK2["✅ ADR-0007 ⚠️"]
+    H{"O que é 'hoje'?"} -->|"current_date"| X3["❌ não reproduzível,<br/>contradiz o enunciado"]
+    H -->|"max(_ingested_at) em Brasília,<br/>rpt_reference_dates"| OK3["✅ ADR-0005"]
+    G{"Corte de chargeback > 2%"} -->|"filtro de métrica do MetricFlow"| X4["❌ ignora o intervalo,<br/>devolve merchant errado"]
+    G -->|"aplicar sobre o resultado"| OK4["✅ armadilha 6 do SEMANTIC_NOTES"]
+```
+
+| Pergunta | Escolha | Alternativas descartadas | Por quê | ADR |
+|---|---|---|---|---|
+| Cube ou MetricFlow | ✅ MetricFlow | Cube; views SQL "amigáveis" | Roda no DuckDB sem servidor e mostra o SQL gerado; views são SQL livre com outro nome | [0007](adr/0007-camada-semantica-metricflow.md) |
+| O que é "volume" | ✅ Capturadas alguma vez ⚠️ | Só as hoje `captured`; todas as tentativas | Venda que aconteceu e foi estornada aconteceu; falha não é venda | [0007](adr/0007-camada-semantica-metricflow.md) |
+| Período da taxa de chargeback | ✅ Coorte ⚠️ (alternativa exposta) | Data do evento; média das taxas | Numerador e denominador das mesmas transações; ratio de somas | [0007](adr/0007-camada-semantica-metricflow.md) |
+| Tempo dos estornos de "hoje" | ✅ `refunded_at_brt` | `created_at_brt` | "Estornadas hoje" é o estorno de hoje, não a venda de hoje | [0007](adr/0007-camada-semantica-metricflow.md) |
+| "Último mês", "última semana" | ✅ Mês-calendário e semana seg–dom anteriores ⚠️ | Últimos 30 e 7 dias | Padrão de relatório financeiro; o agente cita a alternativa | [0005](adr/0005-datas-de-negocio-em-brasilia.md) |
+| Saída reproduzível | ✅ Desempate por merchant na pergunta 2 | Ordenar só pela taxa | Empates mudavam a ordem a cada execução | [0007](adr/0007-camada-semantica-metricflow.md) |
+
+**Critério de sucesso da etapa:** as 5 perguntas respondidas pela camada semântica, conferidas
+com SQL independente sobre o raw, e `scripts/perguntas_semanticas.sh` reexecutado sem mudar
+nenhum número em `resultados/`.
+
+## Etapa 4 — Near real time
+
+```mermaid
+flowchart TD
+    W{"Janela de reprocessamento"} -->|"N dias de created_at"| X1["❌ 3 dias perdem 29 transações;<br/>7 dias perdem 10"]
+    W -->|"_ingested_at - 3h"| OK1["✅ ADR-0006"]
+    E{"Estratégia"} -->|"append + dedup na leitura"| X2["❌ dedup em toda consulta"]
+    E -->|"insert_overwrite por partição"| X3["❌ status antigo reescreve<br/>partição inteira"]
+    E -->|"microbatch por event_time"| X4["❌ volta ao problema<br/>das linhas atrasadas"]
+    E -->|"merge / delete+insert por transaction_id<br/>com agregações idempotentes"| OK2["✅ ADR-0006"]
+    OK2 --> P{"Como provar?"}
+    P -->|"script com dois bancos<br/>e EXCEPT ALL"| OK3["✅ provar_invariante.py"]
+    OK3 --> CI["✅ CI em cada PR<br/>ADR-0009"]
+```
+
+| Pergunta | Escolha | Alternativas descartadas | Por quê | ADR |
+|---|---|---|---|---|
+| Estratégia incremental | ✅ `merge` (BigQuery) / `delete+insert` (DuckDB) por `transaction_id` | `append`; `insert_overwrite`; microbatch; snapshot | Substitui a linha inteira da transação afetada; os outros perdem atrasos ou reescrevem demais | [0006](adr/0006-incremental-por-ingested-at.md) |
+| Janela | ✅ `_ingested_at` com margem de 3h ⚠️ | N dias de `created_at` | Medido no lote 2 | [0006](adr/0006-incremental-por-ingested-at.md) |
+| Repasse que chega antes da transação | ✅ Buscar na ponte inteira | Só repasses novos | 17 casos no lote 1 | [0006](adr/0006-incremental-por-ingested-at.md) |
+| Prova da invariante | ✅ Script com dois bancos independentes | Teste dbt único | O teste vê só um banco; a invariante compara dois caminhos | [0006](adr/0006-incremental-por-ingested-at.md) |
+| Partições antigas no BigQuery | 🟡 `incremental_predicates` de 35 dias + execução diária sem limite | Sempre sem limite; full refresh diário | MERGE em partição antiga custa caro 96 vezes por dia | [0008](adr/0008-orquestracao-e-slo-de-15-minutos.md) |
+| O que é "pronto" para o near real time | 🟡 SLO: ≤ 15 min em 95% das execuções; defasagem ≤ 30 min em 95% ⚠️ | 100% das execuções; SLO por horário da transação | 100% vira alerta ignorado; o atraso do ingestor (p95 29 min) não é do dbt | [0008](adr/0008-orquestracao-e-slo-de-15-minutos.md) |
+
+**Critério de sucesso da etapa:** `provar_invariante.py` com 0 linhas de diferença nas quatro
+tabelas de marts e segunda execução sem dados novos idêntica (verificado em 2026-12-07, também
+depois da refatoração de estilo).
+
+## Etapa 5 — Documento de decisões
+
+| Pergunta | Escolha | Alternativas descartadas | Por quê | ADR |
+|---|---|---|---|---|
+| Onde registrar decisões | ✅ README (resumo) + ADRs (detalhe) + este mapa | Só README; wiki externa; só comentários | Justificativa versionada com o código, com alternativas e status | [0001](adr/0001-registrar-decisoes-em-adrs.md) |
+| Como garantir que nada regrida | ✅ CI com build + invariante | Rodar à mão; dbt Cloud CI | Roda em DuckDB, sem segredo, em minutos | [0009](adr/0009-ci-com-prova-da-invariante.md) |
+
+## Etapa 6 — Extra (custo e orquestração)
+
+| Pergunta | Escolha | Alternativas descartadas | Por quê | ADR |
+|---|---|---|---|---|
+| Qual extra fazer | ✅ Custo, com esboço de orquestração | Só orquestração | O custo sai direto da leitura do legado e já é resolvido pelas Partes 2 e 4 | — |
+| Cadências em produção | 🟡 15 min + diária 3h + full refresh semanal, com lock | Só 15 min; streaming | Fecha os pontos cegos do incremental sem pagar full refresh diário | [0008](adr/0008-orquestracao-e-slo-de-15-minutos.md) |
+
+---
+
+## Decisões que ainda precisamos tomar
+
+Em ordem de impacto no número publicado. Cada uma tem dono e o ADR onde a resposta entra.
+
+| # | Decisão em aberto | Quem decide | Hoje assumimos | ADR |
+|---|---|---|---|---|
+| 1 | Reconhecimento da receita de taxas (`settlement_date` × `paid_at`) e devolução de taxa em estorno após repasse | Financeiro | `settlement_date`, sem devolução ⚠️ | [0004](adr/0004-receita-de-taxas-no-grao-do-repasse.md) |
+| 2 | Taxa de chargeback oficial: coorte ou data do evento | Risco / produto | Coorte ⚠️ | [0007](adr/0007-camada-semantica-metricflow.md) |
+| 3 | Definição de "volume": capturadas alguma vez × capturadas e não estornadas | Produto | Capturadas alguma vez ⚠️ | [0007](adr/0007-camada-semantica-metricflow.md) |
+| 4 | Meta do SLO (15 min em 95%) e defasagem aceitável para o agente informar | Produto | 95% / 30 min ⚠️ | [0008](adr/0008-orquestracao-e-slo-de-15-minutos.md) |
+| 5 | Ligar `incremental_predicates` e criar as três cadências | Engenharia de dados | Não implementado 🟡 | [0008](adr/0008-orquestracao-e-slo-de-15-minutos.md) |
+| 6 | Snapshot SCD 2 de merchants | Analytics engineering | Não implementado 🟡 | [0010](adr/0010-historico-de-merchants.md) |
+| 7 | Exigir o check de CI para merge na `main` | Leonardo (configuração do repositório) | Workflow criado, proteção não configurada | [0009](adr/0009-ci-com-prova-da-invariante.md) |
+| 8 | Revisar a seção "Uso de IA" do README com o uso real | Leonardo | Texto rascunhado | — |
+
+## Como usar este mapa para trabalhar com IA
+
+Cada ADR termina com um **plano de execução** em checklist. Para retomar uma decisão em aberto,
+abra o ADR, peça ao assistente para seguir o plano na ordem e marcar cada etapa, e registre
+qualquer mudança de rumo como um ADR novo. As convenções que o código deve seguir estão no
+[ADR-0002](adr/0002-codestyle-academy-dbt.md).
