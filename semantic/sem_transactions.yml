@@ -42,6 +42,15 @@ semantic_models:
         label: "Data/hora do chargeback (Brasília)"
         type_params:
           time_granularity: day
+      - name: settlement_date
+        type: time
+        label: "Data do repasse da transação"
+        description: "Data do repasse que cobriu a transação. Tempo das medidas de taxa em risco (mesmo da receita)."
+        type_params:
+          time_granularity: day
+      - name: is_reversed_before_settlement
+        type: categorical
+        description: "true se a venda foi desfeita antes do repasse e repassada mesmo assim."
       - name: payment_method
         type: categorical
         description: "pix, credit_card, debit_card, boleto (minúsculas)."
@@ -93,3 +102,18 @@ semantic_models:
         description: "Clientes distintos com transação capturada. NÃO aditivo entre merchants/períodos."
         agg: count_distinct
         expr: "case when is_captured then customer_id end"
+      - name: fee_at_risk_brl
+        description: "ESTIMATIVA da taxa sobre vendas desfeitas antes ou depois do repasse, pela data do repasse. Não é receita."
+        agg: sum
+        expr: fee_at_risk_brl
+        agg_time_dimension: settlement_date
+      - name: reversed_before_settlement_transactions
+        description: "Vendas desfeitas antes da data do repasse e repassadas mesmo assim, pela data do repasse."
+        agg: sum
+        expr: "case when is_reversed_before_settlement then 1 else 0 end"
+        agg_time_dimension: settlement_date
+      - name: reversed_before_settlement_brl
+        description: "Valor (R$) de vendas desfeitas antes do repasse e repassadas mesmo assim, pela data do repasse."
+        agg: sum
+        expr: "case when is_reversed_before_settlement then amount_brl else 0 end"
+        agg_time_dimension: settlement_date

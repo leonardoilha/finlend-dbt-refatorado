@@ -141,6 +141,33 @@ models:
                 to: ref('fct_settlements')
                 field: settlement_id
 
+      - name: is_reversed_before_settlement
+        description: >
+          Verdadeiro quando a venda foi estornada ou contestada ANTES da data do repasse que a
+          cobriu, e foi repassada assim mesmo (pelo valor cheio). Quase só crédito, que repassa
+          em D+30. Sinal para o financeiro conciliar (ADR-0014).
+        config:
+          meta: {llm_hint: "Venda já desfeita que entrou no repasse. Para o valor, some amount_brl filtrando esta flag."}
+        data_tests:
+          - not_null
+
+      - name: is_reversed_after_settlement
+        description: "Verdadeiro quando o estorno ou chargeback aconteceu DEPOIS da data do repasse (taxa já retida)."
+        data_tests:
+          - not_null
+
+      - name: fee_at_risk_brl
+        description: >
+          ESTIMATIVA da taxa da FinLend sobre vendas desfeitas antes ou depois do repasse:
+          amount_cents x (taxa do repasse / bruto do repasse) / 100. Zero nos demais casos e
+          quando o estorno é no mesmo dia do repasse. Não é receita: é a parte da receita que
+          pode ser devolvida se a FinLend devolver a taxa no estorno (pergunta em aberto, ADR-0014).
+        config:
+          meta: {llm_hint: "Exposição, não receita. Receita é fee_revenue_brl (fct_settlements)."}
+        data_tests:
+          - not_null
+          - non_negative
+
       - name: _last_ingested_at
         description: "Maior _ingested_at entre os eventos da transação. Marca d'água incremental."
         data_tests:

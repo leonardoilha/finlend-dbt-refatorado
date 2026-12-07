@@ -76,6 +76,14 @@ with
         from {{ ref('stg_settlement_transactions') }}
     )
 
+    , settlements as (
+        select
+            settlement_id
+            , gross_amount_cents
+            , fee_amount_cents
+        from {{ ref('stg_settlements') }}
+    )
+
     , new_events as (
         select *
         from status_events
@@ -179,72 +187,107 @@ with
 
     -- Repasse da transação. Busca na ponte inteira: o repasse pode ter chegado ANTES da
     -- transação (no lote 1 há 17 transações cujo repasse chega antes delas).
+    -- Bruto e taxa do repasse entram só para estimar a taxa em risco (ADR-0014). A taxa em
+    -- si NÃO vira coluna do fato: repetida por transação, voltaria o fan-out do legado.
     , settlement_links as (
         select
-            transaction_id
-            , settlement_id
-            , settlement_date
-            , _ingested_at as _settlement_ingested_at
+            settlement_transactions.transaction_id
+            , settlement_transactions.settlement_id
+            , settlement_transactions.settlement_date
+            , settlements.gross_amount_cents as settlement_gross_amount_cents
+            , settlements.fee_amount_cents as settlement_fee_amount_cents
+            , settlement_transactions._ingested_at as _settlement_ingested_at
         from settlement_transactions
+        inner join settlements
+            on settlement_transactions.settlement_id = settlements.settlement_id
         {%- if is_incremental() %}
-        where transaction_id in (select transaction_id from combined)
+        where settlement_transactions.transaction_id in (select transaction_id from combined)
         {%- endif %}
+    )
+
+    -- Momento do estorno ou chargeback que define o status atual, e sua data em Brasília.
+    , reversals as (
+        select
+            combined.*
+            , case
+                when combined.current_status = 'refunded' then combined.refunded_at_utc
+                when combined.current_status = 'chargeback' then combined.chargeback_at_utc
+            end as reversed_at_utc
+        from combined
     )
 
     , final as (
         select
-            combined.transaction_id
-            , combined.merchant_id
-            , combined.customer_id
-            , combined.payment_method
-            , combined.acquirer
-            , combined.card_brand
-            , combined.installments
+            reversals.transaction_id
+            , reversals.merchant_id
+            , reversals.customer_id
+            , reversals.payment_method
+            , reversals.acquirer
+            , reversals.card_brand
+            , reversals.installments
 
-            , combined.amount_cents
-            , {{ cents_to_brl('combined.amount_cents') }} as amount_brl
+            , reversals.amount_cents
+            , {{ cents_to_brl('reversals.amount_cents') }} as amount_brl
 
-            , combined.current_status
-            , combined.captured_at_utc is not null as is_captured
-            , combined.current_status = 'refunded' as is_refunded
-            , combined.current_status = 'chargeback' as is_chargeback
+            , reversals.current_status
+            , reversals.captured_at_utc is not null as is_captured
+            , reversals.current_status = 'refunded' as is_refunded
+            , reversals.current_status = 'chargeback' as is_chargeback
 
             -- Valores monetários por estado atual (estorno e chargeback considerados
             -- integrais: a fonte não traz valor parcial).
             , case
-                when combined.captured_at_utc is not null then combined.amount_cents
+                when reversals.captured_at_utc is not null then reversals.amount_cents
                 else 0
             end as captured_amount_cents
             , case
-                when combined.current_status in ('refunded', 'chargeback') then combined.amount_cents
+                when reversals.current_status in ('refunded', 'chargeback') then reversals.amount_cents
                 else 0
             end as reversed_amount_cents
             , case
-                when combined.current_status = 'captured' then combined.amount_cents
+                when reversals.current_status = 'captured' then reversals.amount_cents
                 else 0
             end as net_amount_cents
-            , {{ cents_to_brl("case when combined.current_status = 'captured' then combined.amount_cents else 0 end") }} as net_amount_brl
+            , {{ cents_to_brl("case when reversals.current_status = 'captured' then reversals.amount_cents else 0 end") }} as net_amount_brl
 
             -- Tempo: UTC (fonte) e horário de Brasília (negócio).
-            , combined.created_at_utc
-            , {{ to_business_tz('combined.created_at_utc') }} as created_at_brt
-            , {{ to_business_date('combined.created_at_utc') }} as created_date_brt
+            , reversals.created_at_utc
+            , {{ to_business_tz('reversals.created_at_utc') }} as created_at_brt
+            , {{ to_business_date('reversals.created_at_utc') }} as created_date_brt
             {%- for s in status_cols %}
-            , combined.{{ s }}_at_utc
-            , {{ to_business_tz('combined.' ~ s ~ '_at_utc') }} as {{ s }}_at_brt
+            , reversals.{{ s }}_at_utc
+            , {{ to_business_tz('reversals.' ~ s ~ '_at_utc') }} as {{ s }}_at_brt
             {%- endfor %}
-            , combined.last_status_changed_at_utc
+            , reversals.last_status_changed_at_utc
 
             , settlement_links.settlement_id
             , settlement_links.settlement_date
             , settlement_links.settlement_id is not null as is_settled
 
-            , combined._first_ingested_at
-            , combined._last_ingested_at
+            -- Estorno ou chargeback em relação à data do repasse (ADR-0014). Mesmo dia fica
+            -- fora dos dois: settlement_date não tem hora e a ordem é desconhecida.
+            , coalesce(
+                {{ to_business_date('reversals.reversed_at_utc') }} < settlement_links.settlement_date
+                , false
+            ) as is_reversed_before_settlement
+            , coalesce(
+                {{ to_business_date('reversals.reversed_at_utc') }} > settlement_links.settlement_date
+                , false
+            ) as is_reversed_after_settlement
+            -- Estimativa: parte da taxa do repasse proporcional ao valor da venda, só para
+            -- vendas desfeitas antes ou depois do repasse. Soma por repasse <= taxa do repasse.
+            , case
+                when {{ to_business_date('reversals.reversed_at_utc') }} <> settlement_links.settlement_date
+                    then {{ safe_divide('reversals.amount_cents * settlement_links.settlement_fee_amount_cents', 'settlement_links.settlement_gross_amount_cents') }} / 100
+                else 0
+            end as fee_at_risk_brl
+
+            , reversals._first_ingested_at
+            , reversals._last_ingested_at
             , settlement_links._settlement_ingested_at
-        from combined
+        from reversals
         left join settlement_links
-            on combined.transaction_id = settlement_links.transaction_id
+            on reversals.transaction_id = settlement_links.transaction_id
     )
 
 select *

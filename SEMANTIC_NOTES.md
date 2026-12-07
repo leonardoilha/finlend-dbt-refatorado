@@ -58,6 +58,8 @@ estornos que aconteceram hoje, e não as vendas de hoje que foram estornadas.
 | `chargebacks_registered` | transações com `chargeback_at` | momento do chargeback |
 | `unique_customers` | `COUNT(DISTINCT customer_id)` entre capturadas | data da transação |
 | `fee_revenue_brl` | soma de `fee_amount_brl` dos repasses (receita da FinLend) | data do repasse |
+| `fee_at_risk_brl` | **estimativa** da taxa sobre vendas desfeitas antes ou depois do repasse (parte proporcional ao valor). Não é receita (ADR-0014) | data do repasse |
+| `reversed_before_settlement_transactions`, `reversed_before_settlement_brl` | vendas desfeitas antes do repasse e repassadas mesmo assim | data do repasse |
 | `settlement_count`, `settled_net_brl` | repasses e valor líquido repassado | data do repasse |
 | `transaction_attempts` | todas as transações reais, inclusive falhas | data da transação |
 
