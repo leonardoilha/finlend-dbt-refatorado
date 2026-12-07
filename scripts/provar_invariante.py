@@ -29,6 +29,7 @@ import duckdb
 RAIZ = Path(__file__).resolve().parent.parent
 PASTA = RAIZ / "tmp_invariante"
 TABELAS = [
+    "intermediate.int_transactions",
     "marts.fct_transactions",
     "marts.fct_settlements",
     "marts.dim_merchants",
@@ -50,10 +51,24 @@ def carregar(lote: int, db: Path) -> None:
     rodar([sys.executable, "scripts/carregar_lote.py", str(lote), "--db", str(db)], db)
 
 
+def achar_dbt() -> str:
+    # Primeiro o dbt do mesmo ambiente do Python (funciona sem ativar o venv, inclusive no
+    # Windows, onde fica em Scripts/dbt.exe); depois o do PATH.
+    pasta = Path(sys.executable).parent
+    for nome in ("dbt", "dbt.exe"):
+        if (pasta / nome).exists():
+            return str(pasta / nome)
+    return shutil.which("dbt") or "dbt"
+
+
 def dbt(args: list[str], db: Path) -> None:
-    dbt_bin = shutil.which("dbt") or "dbt"
     # --exclude tag:legacy por segurança; os testes rodam junto (build).
-    rodar([dbt_bin, *args, "--exclude", "tag:legacy", "--quiet"], db)
+    # --target-path separado: não sobrescreve target/ do projeto (o MetricFlow lê o
+    # semantic_manifest.json de lá e passaria a apontar para os bancos temporários).
+    rodar(
+        [achar_dbt(), *args, "--exclude", "tag:legacy", "--quiet", "--target-path", str(PASTA / "target")],
+        db,
+    )
 
 
 def snapshot_fct(db: Path) -> dict:
@@ -101,7 +116,7 @@ def main() -> None:
         so_b = con.execute(f"select count(*) from (select * from b.{t} except all select * from a.{t})").fetchone()[0]
         status = "OK" if so_a == so_b == 0 and n_a == n_b else "DIFERENTE"
         ok &= status == "OK"
-        print(f"  {t:<26} A={n_a:>6}  B={n_b:>6}  só_A={so_a:>4}  só_B={so_b:>4}  {status}")
+        print(f"  {t:<34} A={n_a:>6}  B={n_b:>6}  só_A={so_a:>4}  só_B={so_b:>4}  {status}")
 
     # Quantas transações o incremental reescreveu (as afetadas pelo lote 2).
     reescritas = con.execute(

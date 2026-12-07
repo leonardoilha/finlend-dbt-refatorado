@@ -25,10 +25,11 @@ vars:
   enable_legacy: false
 
 # Camadas do projeto:
-#   staging -> views sobre o schema raw: renomeia, tipa e limpa (um stg_* por fonte)
-#   marts   -> tabelas consumidas pela camada semântica (fct_*, dim_*, rpt_*)
-#   utils   -> apoio ao MetricFlow (time spine)
-#   legacy  -> cópia do legado adaptada ao DuckDB, só para medir o diagnóstico
+#   staging      -> views sobre o schema raw: renomeia, tipa e limpa (um stg_* por fonte)
+#   intermediate -> estado em UTC e lógica reaproveitada (int_*); não exposto (ADR-0015)
+#   marts        -> tabelas consumidas pela camada semântica, datas em Brasília (fct_*, dim_*, rpt_*)
+#   utils        -> apoio ao MetricFlow (time spine)
+#   legacy       -> cópia do legado adaptada ao DuckDB, só para medir o diagnóstico
 # O schema customizado é usado exatamente como escrito (ver macros/generate_schema_name.sql).
 # Convenções de código: docs/adr/0002-codestyle-academy-dbt.md.
 models:
@@ -38,6 +39,9 @@ models:
       columns: true
     staging:
       +schema: staging
+      +materialized: view
+    intermediate:
+      +schema: intermediate
       +materialized: view
     marts:
       +schema: marts

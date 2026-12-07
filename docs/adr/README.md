@@ -23,3 +23,4 @@ não se edita: mudar de ideia gera um ADR novo que o substitui.
 | [0012](0012-historico-de-status-com-valid-from-valid-to.md) | Histórico de status da transação com `valid_from` e `valid_to` | Partes 2 e 4 | Aceita |
 | [0013](0013-escopo-de-compatibilidade-com-bigquery.md) | Mesmo código para DuckDB e BigQuery, com macros de dialeto | transversal | Aceita |
 | [0014](0014-taxa-em-risco-e-repasse-de-venda-estornada.md) | Taxa em risco e repasse de venda já estornada | Partes 2 e 3 | Aceita |
+| [0015](0015-intermediate-utc-e-marts-em-brasilia.md) | Estado em UTC na intermediate, fato só com datas de Brasília | Partes 2 e 4 | Aceita |

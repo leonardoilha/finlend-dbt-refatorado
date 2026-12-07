@@ -91,12 +91,12 @@ semantic_models:
       - name: refunded_transactions_by_event
         description: "Transações estornadas, contadas no momento do estorno (refunded_at_brt)."
         agg: sum
-        expr: "case when refunded_at_utc is not null then 1 else 0 end"
+        expr: "case when refunded_at_brt is not null then 1 else 0 end"
         agg_time_dimension: refunded_at_brt
       - name: chargeback_transactions_by_event
         description: "Chargebacks contados no momento do chargeback (chargeback_at_brt)."
         agg: sum
-        expr: "case when chargeback_at_utc is not null then 1 else 0 end"
+        expr: "case when chargeback_at_brt is not null then 1 else 0 end"
         agg_time_dimension: chargeback_at_brt
       - name: unique_paying_customers
         description: "Clientes distintos com transação capturada. NÃO aditivo entre merchants/períodos."

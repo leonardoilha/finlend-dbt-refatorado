@@ -13,7 +13,7 @@ SELECT
 FROM (
   SELECT
     DATE_TRUNC('day', refunded_at_brt) AS metric_time__day
-    , case when refunded_at_utc is not null then 1 else 0 end AS __refunded_transactions
+    , case when refunded_at_brt is not null then 1 else 0 end AS __refunded_transactions
   FROM "finlend"."marts"."fct_transactions" transactions_src_10000
   WHERE DATE_TRUNC('day', refunded_at_brt) BETWEEN '2026-11-20' AND '2026-11-20'
 ) subq_5
