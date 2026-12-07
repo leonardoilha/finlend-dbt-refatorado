@@ -1,91 +1,141 @@
 # 2_chargeback_trimestre
 
 ```bash
-mf query --metrics chargeback_rate,chargeback_transactions,captured_transactions --group-by merchant,merchant__trade_name --start-time 2026-10-01 --end-time 2026-11-20 --order -chargeback_rate,merchant
+mf query --metrics chargeback_rate,chargebacks_registered,captured_transactions --group-by merchant,merchant__trade_name --start-time 2026-10-01 --end-time 2026-11-20 --order -chargeback_rate,merchant
 ```
 
 ## SQL gerado
 
 ```sql
-WITH cm_5_cte AS (
+WITH rss_10004_cte AS (
+  SELECT
+    case when is_captured then 1 else 0 end AS __captured_transactions
+    , case when chargeback_at_brt is not null then 1 else 0 end AS __chargebacks_registered
+    , DATE_TRUNC('day', created_at_brt) AS created_at_brt__day
+    , DATE_TRUNC('day', chargeback_at_brt) AS chargeback_at_brt__day
+    , merchant_id AS merchant
+  FROM "finlend"."marts"."fct_transactions" transactions_src_10000
+)
+
+, rss_10001_cte AS (
+  SELECT
+    trade_name
+    , merchant_id AS merchant
+  FROM "finlend"."marts"."dim_merchants" merchants_src_10000
+)
+
+, cm_3_cte AS (
   SELECT
     subq_4.merchant AS merchant
-    , merchants_src_10000.trade_name AS merchant__trade_name
-    , SUM(subq_4.__chargeback_transactions) AS chargeback_transactions
-    , SUM(subq_4.__captured_transactions) AS captured_transactions
+    , rss_10001_cte.trade_name AS merchant__trade_name
+    , SUM(subq_4.__chargebacks_registered) AS chargebacks_registered
   FROM (
     SELECT
-      merchant_id AS merchant
-      , case when is_captured then 1 else 0 end AS __captured_transactions
-      , case when is_chargeback then 1 else 0 end AS __chargeback_transactions
-    FROM "finlend"."marts"."fct_transactions" transactions_src_10000
-    WHERE DATE_TRUNC('day', created_at_brt) BETWEEN '2026-10-01' AND '2026-11-20'
+      merchant
+      , __chargebacks_registered
+    FROM rss_10004_cte
+    WHERE chargeback_at_brt__day BETWEEN '2026-10-01' AND '2026-11-20'
   ) subq_4
   LEFT OUTER JOIN
-    "finlend"."marts"."dim_merchants" merchants_src_10000
+    rss_10001_cte
   ON
-    subq_4.merchant = merchants_src_10000.merchant_id
+    subq_4.merchant = rss_10001_cte.merchant
   GROUP BY
     subq_4.merchant
-    , merchants_src_10000.trade_name
+    , rss_10001_cte.trade_name
+)
+
+, cm_4_cte AS (
+  SELECT
+    subq_14.merchant AS merchant
+    , rss_10001_cte.trade_name AS merchant__trade_name
+    , SUM(subq_14.__captured_transactions) AS captured_transactions
+  FROM (
+    SELECT
+      merchant
+      , __captured_transactions
+    FROM rss_10004_cte
+    WHERE created_at_brt__day BETWEEN '2026-10-01' AND '2026-11-20'
+  ) subq_14
+  LEFT OUTER JOIN
+    rss_10001_cte
+  ON
+    subq_14.merchant = rss_10001_cte.merchant
+  GROUP BY
+    subq_14.merchant
+    , rss_10001_cte.trade_name
 )
 
 SELECT
-  COALESCE(subq_12.merchant, subq_13.merchant) AS merchant
-  , COALESCE(subq_12.merchant__trade_name, subq_13.merchant__trade_name) AS merchant__trade_name
-  , MAX(subq_12.chargeback_rate) AS chargeback_rate
-  , MAX(subq_13.chargeback_transactions) AS chargeback_transactions
-  , MAX(subq_13.captured_transactions) AS captured_transactions
+  COALESCE(subq_22.merchant, cm_3_cte.merchant, cm_4_cte.merchant) AS merchant
+  , COALESCE(subq_22.merchant__trade_name, cm_3_cte.merchant__trade_name, cm_4_cte.merchant__trade_name) AS merchant__trade_name
+  , MAX(CAST(subq_22.chargebacks_registered AS DOUBLE) / CAST(NULLIF(subq_22.captured_transactions, 0) AS DOUBLE)) AS chargeback_rate
+  , MAX(cm_3_cte.chargebacks_registered) AS chargebacks_registered
+  , MAX(cm_4_cte.captured_transactions) AS captured_transactions
 FROM (
   SELECT
-    merchant
-    , merchant__trade_name
-    , CAST(chargeback_transactions AS DOUBLE) / CAST(NULLIF(captured_transactions, 0) AS DOUBLE) AS chargeback_rate
-  FROM cm_5_cte
-) subq_12
-FULL OUTER JOIN (
-  SELECT
-    merchant
-    , merchant__trade_name
-    , chargeback_transactions
-    , captured_transactions
-  FROM cm_5_cte
-) subq_13
+    COALESCE(cm_3_cte.merchant, cm_4_cte.merchant) AS merchant
+    , COALESCE(cm_3_cte.merchant__trade_name, cm_4_cte.merchant__trade_name) AS merchant__trade_name
+    , MAX(cm_3_cte.chargebacks_registered) AS chargebacks_registered
+    , MAX(cm_4_cte.captured_transactions) AS captured_transactions
+  FROM cm_3_cte
+  FULL OUTER JOIN
+    cm_4_cte
+  ON
+    (
+      cm_3_cte.merchant__trade_name = cm_4_cte.merchant__trade_name
+    ) AND (
+      cm_3_cte.merchant = cm_4_cte.merchant
+    )
+  GROUP BY
+    COALESCE(cm_3_cte.merchant, cm_4_cte.merchant)
+    , COALESCE(cm_3_cte.merchant__trade_name, cm_4_cte.merchant__trade_name)
+) subq_22
+FULL OUTER JOIN
+  cm_3_cte
 ON
   (
-    subq_12.merchant__trade_name = subq_13.merchant__trade_name
+    subq_22.merchant__trade_name = cm_3_cte.merchant__trade_name
   ) AND (
-    subq_12.merchant = subq_13.merchant
+    subq_22.merchant = cm_3_cte.merchant
+  )
+FULL OUTER JOIN
+  cm_4_cte
+ON
+  (
+    COALESCE(subq_22.merchant__trade_name, cm_3_cte.merchant__trade_name) = cm_4_cte.merchant__trade_name
+  ) AND (
+    COALESCE(subq_22.merchant, cm_3_cte.merchant) = cm_4_cte.merchant
   )
 GROUP BY
-  COALESCE(subq_12.merchant, subq_13.merchant)
-  , COALESCE(subq_12.merchant__trade_name, subq_13.merchant__trade_name)
+  COALESCE(subq_22.merchant, cm_3_cte.merchant, cm_4_cte.merchant)
+  , COALESCE(subq_22.merchant__trade_name, cm_3_cte.merchant__trade_name, cm_4_cte.merchant__trade_name)
 ORDER BY chargeback_rate DESC, merchant
 ```
 
 ## Resultado
 
 ```
-merchant    merchant__trade_name      chargeback_rate    chargeback_transactions    captured_transactions
-----------  ----------------------  -----------------  -------------------------  -----------------------
-M017        Hortifruti Verde               0.0291262                           3                      103
-M011        Eletro Mais                    0.0288462                           3                      104
-M016        Sapataria Passo                0.017094                            2                      117
-M020        Brinquedos Ludo                0.0131579                           1                       76
-M010        Academia Forma                 0.00990099                          1                      101
-M001        Padaria Sol                    0.00961538                          1                      104
-M007        Livraria Saber                 0.00961538                          1                      104
-M013        Bike Point                     0.00900901                          1                      111
-M002        Mercado Bom Preco              0                                   0                      115
-M003        Farmacia Vida                  0                                   0                      103
-M004        Loja Estilo                    0                                   0                      109
-M005        Pet Amigo                      0                                   0                       87
-M006        Auto Pecas Rota                0                                   0                      116
-M008        Cafe Central                   0                                   0                       96
-M009        Otica Visao                    0                                   0                      101
-M012        Doceria Mel                    0                                   0                      114
-M014        Floricultura Rosa              0                                   0                      105
-M015        Moveis Lar                     0                                   0                      102
-M018        Papelaria Traco                0                                   0                      100
-M019        Barbearia Navalha              0                                   0                      105
+merchant    merchant__trade_name      chargeback_rate    chargebacks_registered    captured_transactions
+----------  ----------------------  -----------------  ------------------------  -----------------------
+M003        Farmacia Vida                  0.0679612                          7                      103
+M017        Hortifruti Verde               0.0485437                          5                      103
+M020        Brinquedos Ludo                0.0394737                          3                       76
+M011        Eletro Mais                    0.0384615                          4                      104
+M016        Sapataria Passo                0.034188                           4                      117
+M010        Academia Forma                 0.029703                           3                      101
+M006        Auto Pecas Rota                0.0172414                          2                      116
+M001        Padaria Sol                    0.00961538                         1                      104
+M007        Livraria Saber                 0.00961538                         1                      104
+M013        Bike Point                     0.00900901                         1                      111
+M002        Mercado Bom Preco                                                                        115
+M004        Loja Estilo                                                                              109
+M005        Pet Amigo                                                                                 87
+M008        Cafe Central                                                                              96
+M009        Otica Visao                                                                              101
+M012        Doceria Mel                                                                              114
+M014        Floricultura Rosa                                                                        105
+M015        Moveis Lar                                                                               102
+M018        Papelaria Traco                                                                          100
+M019        Barbearia Navalha                                                                        105
 ```

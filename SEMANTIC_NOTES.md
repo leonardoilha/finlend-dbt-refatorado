@@ -53,7 +53,8 @@ estornos que aconteceram hoje, e não as vendas de hoje que foram estornadas.
 | `captured_transactions` | transações com `is_captured` (capturadas alguma vez, incluindo as depois estornadas ou contestadas). Exclui teste, falha e só autorizada | data da transação |
 | `captured_tpv_brl` | soma de `amount_brl` das capturadas | data da transação |
 | `net_tpv_brl` | soma de `amount_brl` das que **hoje** estão `captured` (capturado − estornos − chargebacks) | data da transação |
-| `chargeback_rate` | **numerador:** capturadas no período cujo status atual é `chargeback`. **Denominador:** capturadas no período. Ratio de somas, nunca média de taxas | data da transação (coorte) |
+| `chargeback_rate` (**regra oficial**, ADR-0020) | **numerador:** chargebacks registrados no período, de vendas de qualquer data. **Denominador:** capturadas no período. Ratio de somas, nunca média de taxas. É como as bandeiras medem o lojista | numerador pelo momento do chargeback, denominador pela data da transação |
+| `chargeback_rate_by_cohort` (secundária) | **numerador:** capturadas no período cujo status atual é `chargeback`. **Denominador:** capturadas no período. Mede a qualidade das vendas do período | data da transação (coorte) |
 | `refunded_transactions` | transações com `refunded_at` | momento do estorno |
 | `chargebacks_registered` | transações com `chargeback_at` | momento do chargeback |
 | `unique_customers` | `COUNT(DISTINCT customer_id)` entre capturadas | data da transação |
@@ -100,35 +101,36 @@ O agente deve dizer qual leitura usou.
 
 ### 2. "Quais merchants tiveram taxa de chargeback acima de 2% neste trimestre?"
 
+Regra oficial ([ADR-0020](docs/adr/0020-chargeback-regra-padrao-por-evento.md)):
+chargebacks registrados no trimestre sobre vendas capturadas no trimestre, como Visa e
+Mastercard medem o lojista. A multa da bandeira recai sobre a credenciadora, então é essa a
+leitura de "quem está acima de 2%" que importa para a FinLend.
+
 ```bash
-mf query --metrics chargeback_rate,chargeback_transactions,captured_transactions \
+mf query --metrics chargeback_rate,chargebacks_registered,captured_transactions \
   --group-by merchant,merchant__trade_name --start-time 2026-10-01 --end-time 2026-11-20 --order -chargeback_rate,merchant
 ```
 
 O corte de 2% é aplicado pelo agente sobre as 20 linhas devolvidas (motivo na armadilha 6).
 
-**Resultado:** **M017 Hortifruti Verde** com 2,91% (3 de 103) e **M011 Eletro Mais** com
-2,88% (3 de 104).
+**Resultado:** **6 merchants** acima de 2%: M003 Farmácia Vida 6,80% (7 de 103), M017
+Hortifruti Verde 4,85% (5 de 103), M020 Brinquedos Ludo 3,95% (3 de 76), M011 Eletro Mais
+3,85% (4 de 104), M016 Sapataria Passo 3,42% (4 de 117) e M010 Academia Forma 2,97% (3 de 101).
 
-Avisos que o agente deve dar: o trimestre ainda está em andamento, chargebacks chegam
-semanas depois da venda (então as taxas das vendas recentes ainda vão subir), e 3 eventos é
-uma base pequena: um chargeback a mais ou a menos muda a classificação.
+**Métrica secundária: coorte** (`chargeback_rate_by_cohort`, em
+[`resultados/2b_chargeback_trimestre_por_coorte.md`](resultados/2b_chargeback_trimestre_por_coorte.md)).
+Das vendas do trimestre, quantas já viraram chargeback: só **M017** (2,91%) e **M011** (2,88%)
+passam de 2%. A diferença vem de dois efeitos: o chargeback chega semanas depois da venda, então
+a coorte do trimestre corrente ainda vai subir, e o evento conta chargebacks de vendas antigas.
+Dos 31 chargebacks registrados no trimestre, só 13 são de vendas do trimestre; os 7 do M003 são
+todos de vendas anteriores.
 
-**A regra muda a resposta** ([ADR-0017](docs/adr/0017-chargeback-duas-regras-e-agente-pergunta.md)).
-Pela data do chargeback (`chargeback_rate_by_event`, em
-[`resultados/2b_chargeback_trimestre_por_evento.md`](resultados/2b_chargeback_trimestre_por_evento.md))
-são **6 merchants** acima de 2%: M003 6,80%, M017 4,85%, M020 3,95%, M011 3,85%, M016 3,42% e
-M010 2,97%. M003 Farmácia Vida não teve chargeback em nenhuma venda do trimestre; os 7 são de
-vendas antigas. Dos 31 chargebacks registrados no trimestre, só 13 são de vendas do trimestre.
-
-**Protocolo do agente para "taxa de chargeback"** (enquanto Risco/produto não definir a regra):
-
-1. Consultar `chargeback_rate` e `chargeback_rate_by_event` com o mesmo período e agrupamento.
-2. Mostrar as duas lado a lado.
-3. Explicar em uma frase: coorte = das vendas do período, quantas viraram chargeback; evento =
-   chargebacks registrados no período, de vendas de qualquer data, sobre as vendas do período.
-4. Perguntar qual regra a pessoa quer usar e, se ela escolher, repetir a resposta só com ela.
-5. Nunca responder só com a versão por evento.
+**Como o agente responde:** com a regra oficial, dizendo que é a regra das bandeiras, e com a
+coorte em uma linha. Por exemplo: "6 merchants acima de 2% pela regra das bandeiras
+(chargebacks registrados no trimestre sobre vendas do trimestre). Pela coorte das vendas do
+trimestre são 2, e esse número ainda pode subir." Também avisa que o trimestre está em
+andamento e que a base é pequena: com 3 a 7 eventos por merchant, um chargeback a mais ou a
+menos muda a classificação.
 
 ### 3. "Quanto a FinLend faturou em taxas na última semana?"
 
@@ -186,7 +188,7 @@ passados, o número só deve ser tratado como estável depois de alguns dias.
 - Volume (quantidade e R$) de transações capturadas por merchant, meio de pagamento,
   bandeira, adquirente, parcelas e qualquer período em dia, semana, mês ou trimestre.
 - TPV bruto e líquido, estornos e chargebacks por data da venda ou do evento.
-- Taxa de chargeback por merchant e período (coorte).
+- Taxa de chargeback por merchant e período: regra das bandeiras (oficial) e coorte.
 - Receita de taxas da FinLend por merchant e período, pagos ou agendados.
 - Clientes únicos por período e merchant.
 - Qual é o "agora" dos dados.
@@ -198,7 +200,7 @@ passados, o número só deve ser tratado como estável depois de alguns dias.
 | Receita de taxas por meio de pagamento ou por transação | A taxa vem por repasse, não por transação | Taxa por transação na fonte, ou uma regra de rateio aprovada pelo financeiro |
 | Receita de taxas "de hoje" | Taxa só existe quando o repasse é gerado (D+1 ou mais) | Tabela de MDR contratado por merchant para estimar a receita na captura |
 | Valor estornado parcial | A fonte só traz o status; assumimos estorno integral | Valor do estorno no evento |
-| Taxa de chargeback no padrão das bandeiras (chargebacks do mês / vendas do mês) | O modelo usa coorte | É possível montar com `chargebacks_registered`; falta decidir com o negócio qual é a oficial |
+| Taxa de chargeback exatamente como a Mastercard calcula (chargebacks do mês / vendas do mês anterior) | A regra oficial usa vendas do mesmo período | Métrica derivada com `offset_window` de 1 mês, se Risco precisar reproduzir o relatório da bandeira |
 | Vendas do merchant pelo nome que ele tinha na época | `merchants` é sobrescrita, sem histórico | Snapshot (SCD 2) de merchants |
 | A taxa é devolvida quando a transação é estornada depois do repasse? | Não há linha negativa nos repasses | Regra do financeiro |
 | Qualquer coisa em tempo real abaixo de ~30 min | Atraso do ingestor | Streaming na ingestão |
@@ -220,7 +222,9 @@ passados, o número só deve ser tratado como estável depois de alguns dias.
 6. **Filtro de métrica ignora o período.** Testei
    `--where "{{ Metric('chargeback_rate', group_by=['merchant']) }} > 0.02"`. O MetricFlow
    calcula a métrica do filtro **sobre toda a história**, não sobre o trimestre pedido, e
-   incluiu M003 (4,4% na história, 0% no trimestre). Agrupar o filtro por
+   devolveu 3 merchants (M003, M011 e M017, os que passam de 2% na história) em vez de 6:
+   M020, M016 e M010 ficaram de fora (de 1,13% a 1,34% na história, de 2,97% a 3,95% no trimestre).
+   Agrupar o filtro por
    `metric_time__quarter` não é suportado. Regra para o agente: em filtros de limiar
    ("acima de X%"), consultar a métrica agrupada e filtrar o resultado.
 7. **Estornos de hoje pela data da venda.** "Status refunded e criada hoje" dá 0. A métrica
@@ -247,7 +251,7 @@ passados, o número só deve ser tratado como estável depois de alguns dias.
 5. **Taxa por transação** (ou MDR contratado) para receita por meio de pagamento e
    estimativa de receita do dia.
 6. **Governança:** controle de acesso a `customer_id` (PII), dono por métrica e versionamento
-   das definições (por exemplo, quando a taxa de chargeback oficial mudar de coorte para
-   evento).
+   das definições (a troca da taxa de chargeback oficial de coorte para evento, no ADR-0020,
+   foi uma mudança de definição que muda resposta e precisa de aviso aos usuários).
 7. **Freshness exposta ao agente:** um campo de "dados até" em toda resposta, não só por
    convenção.

@@ -13,4 +13,4 @@ models:
           - not_null
 
       - name: chargeback_rate
-        description: "chargebacks / transações capturadas (ever captured). Sem filtro de período."
+        description: "chargebacks / transações capturadas (ever captured), na história inteira. Sem período, a regra oficial (evento, ADR-0020) e a coorte coincidem. Para um período, use a métrica chargeback_rate da camada semântica."

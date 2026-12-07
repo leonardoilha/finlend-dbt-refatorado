@@ -131,7 +131,7 @@ SQL gerado e resultado, armadilhas e lacunas. Resultados sobre o lote 1 (agora =
 | Pergunta | Resposta |
 |---|---|
 | 1. Volume Pix do M002 no último mês (outubro) | 24 transações, R$ 2.120,53 |
-| 2. Chargeback > 2% no trimestre | Por coorte: M017 (2,91%) e M011 (2,88%). Por data do chargeback: 6 merchants ([ADR-0017](docs/adr/0017-chargeback-duas-regras-e-agente-pergunta.md)) |
+| 2. Chargeback > 2% no trimestre | 6 merchants pela regra das bandeiras (M003, M017, M020, M011, M016, M010); pela coorte das vendas do trimestre, 2 ([ADR-0020](docs/adr/0020-chargeback-regra-padrao-por-evento.md)) |
 | 3. Taxas na última semana (09 a 15/11) | R$ 537,80 em 124 repasses |
 | 4. Estornos hoje até agora | 3 (provisório; chega a 5 depois do lote 2) |
 | 5. Clientes únicos no trimestre | 1.483 no total; de 75 a 116 por merchant (não somar) |
@@ -269,7 +269,7 @@ incompletos ([detalhes](SEMANTIC_NOTES.md#pergunta-4-durante-o-dia-impacto-da-pa
 | Quando a taxa é reconhecida | Na `settlement_date`, pago ou não (`is_paid` permite filtrar) | É quando a taxa é retida; `paid_at` é o pagamento ao merchant |
 | Fuso da `settlement_date` | Já é data de negócio (Brasília) | É `DATE`, não `TIMESTAMP`, e repasse é um conceito de dia útil local |
 | Estorno parcial | Tratado como integral | A fonte não traz valor de estorno |
-| Período da taxa de chargeback | Duas métricas: coorte (`chargeback_rate`) e evento (`chargeback_rate_by_event`); o agente mostra as duas e pergunta a regra | No trimestre, 2 merchants passam de 2% por coorte e 6 por evento; a regra oficial é de Risco/produto ([ADR-0017](docs/adr/0017-chargeback-duas-regras-e-agente-pergunta.md)) |
+| Período da taxa de chargeback | Oficial por evento: chargebacks registrados no período sobre vendas do período (`chargeback_rate`); coorte como secundária (`chargeback_rate_by_cohort`) | É a régua das bandeiras, cuja multa recai sobre a credenciadora; a coorte do período corrente ainda vai subir (2 merchants acima de 2% contra 6). Substituiu o "agente pergunta" do ADR-0017 ([ADR-0020](docs/adr/0020-chargeback-regra-padrao-por-evento.md)) |
 | "Último mês" / "última semana" / "este trimestre" | Mês-calendário anterior; semana anterior de segunda a domingo; trimestre até hoje. O agente cita a leitura e a alternativa | Padrão de relatório financeiro. Os resultados alternativos estão no SEMANTIC_NOTES |
 | "Hoje" / "agora" | Maior `_ingested_at`, em Brasília | Dado pelo enunciado; materializado em `rpt_reference_dates` |
 | Repasse reenviado | Dedup por `settlement_id`, fica a entrega mais recente | Não acontece nos lotes, mas evita fan-out se `paid_at` vier por reenvio |
@@ -296,7 +296,7 @@ trabalho, sem exagerar nenhum dos lados:
 |---|---|---|---|---|
 | Colunas UTC no fato | `fct_transactions` com 40 colunas, `*_utc` e `*_brt` lado a lado | Estado em UTC numa camada intermediate; o fato só com Brasília (34 colunas) | Quem consulta o fato fora da camada semântica não pode cortar o dia em UTC (1.460 de 6.973 vendas cairiam no dia errado) | [0015](docs/adr/0015-intermediate-utc-e-marts-em-brasilia.md) |
 | Linha que chega fora da janela do incremental | Full refresh semanal às cegas | Teste de reconciliação diário + full refresh só da cadeia afetada, e só quando acusar | Corrige em até 24h em vez de 7 dias e só paga o rebuild quando há erro (~US$ 12/mês de teste ⚠️) | [0016](docs/adr/0016-reconciliacao-diaria-do-incremental.md) |
-| Taxa de chargeback | Só por coorte | O agente mostra coorte e evento lado a lado e pergunta qual regra a pessoa quer | No trimestre, 2 merchants passam de 2% por coorte e 6 por evento; a regra é de Risco/produto, não do modelo | [0017](docs/adr/0017-chargeback-duas-regras-e-agente-pergunta.md) |
+| Taxa de chargeback | Só por coorte | Primeiro, mostrar coorte e evento lado a lado e perguntar a regra; depois, uma regra padrão: evento oficial (régua das bandeiras), coorte secundária | No trimestre, 2 merchants passam de 2% por coorte e 6 por evento; perguntar a cada consulta deixava a decisão sem dono | [0017](docs/adr/0017-chargeback-duas-regras-e-agente-pergunta.md), [0020](docs/adr/0020-chargeback-regra-padrao-por-evento.md) |
 | Cadência e SLO | SLO único; discussão sobre rodar mais vezes | Medir o ganho antes: 15 → 10 min dá só −3,9 min de p95 para +50% de execuções; manter 15 min e separar o SLO do dbt do SLO do ingestor | O atraso dominante é o do ingestor (p95 29 min) | [0018](docs/adr/0018-orquestracao-dbt-cloud-e-slo.md) |
 | Limite do MERGE | 35 dias sem justificativa escrita | Questionei por que não 30 | Medido: com 30 dias, 403 repasses de crédito (D+30, chegam com 31 dias) esperariam o diário; com 35, nenhum | [0018](docs/adr/0018-orquestracao-dbt-cloud-e-slo.md) |
 | Ferramenta de orquestração | dbt Cloud ou Airflow em aberto | dbt Cloud, com os jobs como código | Domino o dbt e consigo sustentar a operação; jobs revisados por PR | [0018](docs/adr/0018-orquestracao-dbt-cloud-e-slo.md) |
@@ -336,7 +336,7 @@ trabalho, sem exagerar nenhum dos lados:
 ### O que faria com mais tempo (em ordem)
 
 1. **Alinhar definições com negócio e financeiro:** reconhecimento da receita de taxas e
-   devolução em estorno, regra oficial da taxa de chargeback e o que é "volume". São as
+   devolução em estorno, confirmação da régua de chargeback com Risco e o que é "volume". São as
    decisões que mais mudam número e hoje são suposições minhas.
 2. **Colocar a orquestração em produção** na dbt Cloud: os jobs de 15 min, diário e de
    correção já estão desenhados como código em [`orchestration/`](orchestration/README.md)
