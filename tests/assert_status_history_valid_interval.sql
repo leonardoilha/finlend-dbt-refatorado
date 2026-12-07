@@ -6,7 +6,7 @@
 with
     history as (
         select *
-        from {{ ref('fct_transaction_status_history') }}
+        from {{ ref('int_transaction_status_history') }}
     )
 
 select

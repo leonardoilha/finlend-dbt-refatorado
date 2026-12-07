@@ -58,7 +58,7 @@ Conta do legado: ~8,6 TB/dia × 30 dias ≈ 235 TiB/mês × US$ 6,25 ≈ US$ 1.4
   ponta a ponta p95 de 40,5 min, dominado pelo ingestor
   ([ADR-0018](docs/adr/0018-orquestracao-dbt-cloud-e-slo.md)).
 - Transação atrasada que escapa da janela incremental é corrigida em até 24h pela reconciliação.
-- 103 testes sobre 12 modelos, prova da invariante incremental = full refresh na CI e sintaxe
+- 132 testes sobre 16 modelos, prova da invariante incremental = full refresh na CI e sintaxe
   BigQuery validada sem conexão.
 
 ### Ordem de importância
@@ -79,7 +79,7 @@ pip install -r requirements.txt
 export DBT_PROFILES_DIR=.
 
 python scripts/carregar_lote.py 1        # carrega o lote 1 no schema raw (finlend.duckdb)
-dbt build                                # 12 modelos + 103 testes (esperado: 2 avisos, ver abaixo)
+dbt build                                # 16 modelos + 132 testes (esperado: 2 avisos, ver abaixo)
 
 ./scripts/perguntas_semanticas.sh        # Parte 3: as 5 perguntas no MetricFlow -> resultados/
 python scripts/provar_invariante.py      # Parte 4: incremental == full refresh (sai 1 se diferente)
@@ -96,7 +96,7 @@ python scripts/demonstrar_nao_determinismo.py
 
 Versões testadas: dbt-core 1.12.8, dbt-duckdb 1.11.1, dbt-metricflow 0.16.0, DuckDB 2.0.
 
-O `dbt build` sobre o lote 1 roda 12 modelos e 103 testes, com 101 testes ok e **2 avisos intencionais**:
+O `dbt build` sobre o lote 1 roda 16 modelos e 132 testes, com 130 testes ok e **2 avisos intencionais**:
 
 - 17 transações aparecem em repasses do lote 1 mas só chegam no lote 2. O teste de
   relacionamento tem severidade `warn` porque isso é atraso do ingestor, não erro do modelo.
@@ -107,36 +107,43 @@ O `dbt build` sobre o lote 1 roda 12 modelos e 103 testes, com 101 testes ok e *
 
 ## Arquitetura
 
+Medalhão ([ADR-0019](docs/adr/0019-arquitetura-medalhao.md)): staging = **bronze** (1:1 com a
+fonte), intermediate = **prata** (entidades em UTC e estado dos incrementais), marts = **ouro**
+(tradução para o negócio, em Brasília). Todo mart lê da prata (ou de outro mart), e a CI
+confere isso com `scripts/checar_camadas.py`.
+
 ```
-raw.transactions ─> stg_transactions__status_events ─┐
-                                                     ├─> int_transactions (incremental, UTC)
-raw.settlements ──> stg_settlements ─> stg_settlement_transactions ─┘        │
-                          │                                                  v
-                          │                         fct_transactions (incremental, BRT) ─┐
-                          └──────────> fct_settlements ──────────────────────────────────┼─> merchant_summary
-raw.merchants ────> stg_merchants ───> dim_merchants ────────────────────────────────────┘
-raw.transactions ─> stg_transactions__status_events ─> fct_transaction_status_history (incremental, valid_from/valid_to)
-raw.transactions ─> rpt_reference_dates (o "agora" oficial)
-                    metricflow_time_spine
+ BRONZE (staging, views)            PRATA (intermediate, UTC)                 OURO (marts, BRT)
+raw.transactions ─> stg_transactions__status_events ─┬─> int_transactions ─────────────> fct_transactions ──────┐
+                                                     ├─> int_transaction_status_history ─> fct_transaction_status_history
+                                                     └─> int_reference_clock ──────────> rpt_reference_dates   │
+raw.settlements ──> stg_settlements ─┬─> stg_settlement_transactions ─> (int_transactions)                     │
+                                     └─────────────> int_settlements ──────────────────> fct_settlements ──────┼─> merchant_summary
+raw.merchants ────> stg_merchants ─────────────────> int_merchants ────────────────────> dim_merchants ────────┘
+                    metricflow_time_spine (utils)
 semantic/ (MetricFlow) sobre fct_transactions, fct_settlements, dim_merchants, rpt_reference_dates
 ```
 
-| Modelo | Grão | Materialização |
-|---|---|---|
-| `stg_transactions__status_events` | uma entrega de evento de status (igual à fonte) | view |
-| `stg_settlements` | um repasse | view |
-| `stg_settlement_transactions` | um par (repasse, transação) | view |
-| `stg_merchants` | um merchant | view |
-| `int_transactions` | uma transação, estado atual em UTC (estado do incremental, não exposto) | **incremental** |
-| `fct_transactions` | uma transação, estado atual, sem teste, datas em Brasília | **incremental** |
-| `fct_settlements` | um repasse | table |
-| `dim_merchants` | um merchant, estado atual | table |
-| `merchant_summary` | um merchant, histórico completo | table |
-| `fct_transaction_status_history` | um intervalo de status por transação (`valid_from`, `valid_to`) | **incremental** |
-| `rpt_reference_dates` | uma linha | table |
+| Camada | Modelo | Grão | Materialização |
+|---|---|---|---|
+| bronze | `stg_transactions__status_events` | uma entrega de evento de status (igual à fonte) | view |
+| bronze | `stg_settlements` | um repasse | view |
+| bronze | `stg_settlement_transactions` | um par (repasse, transação) | view |
+| bronze | `stg_merchants` | um merchant | view |
+| prata | `int_transactions` | uma transação, estado atual em UTC (estado do incremental) | **incremental** |
+| prata | `int_transaction_status_history` | um intervalo de status por transação, em UTC (estado do incremental) | **incremental** |
+| prata | `int_settlements` | um repasse, em UTC e centavos | view |
+| prata | `int_merchants` | um merchant, estado atual | view |
+| prata | `int_reference_clock` | uma linha: o "agora" em UTC | view |
+| ouro | `fct_transactions` | uma transação, estado atual, sem teste, datas em Brasília | **incremental** |
+| ouro | `fct_transaction_status_history` | um intervalo de status por transação (`valid_from_brt`, `valid_to_brt`) | **incremental** |
+| ouro | `fct_settlements` | um repasse | table |
+| ouro | `dim_merchants` | um merchant, estado atual | table |
+| ouro | `merchant_summary` | um merchant, histórico completo (lê os fatos) | table |
+| ouro | `rpt_reference_dates` | uma linha (o "agora" oficial e os períodos) | table |
 
 Convenções: valores em centavos inteiros são a fonte da verdade, e reais ficam em
-`DECIMAL(18,2)`. Colunas `*_utc` vêm da fonte e ficam na camada intermediate; os marts mostram `*_brt`, no horário de Brasília ([ADR-0015](docs/adr/0015-intermediate-utc-e-marts-em-brasilia.md)). Colunas
+`DECIMAL(18,2)`. Colunas `*_utc` vêm da fonte e ficam no bronze e na prata; nenhum mart tem `*_utc`, todos mostram `*_brt`, no horário de Brasília ([ADR-0015](docs/adr/0015-intermediate-utc-e-marts-em-brasilia.md)). Colunas
 `_` são técnicas.
 
 Estilo de código: segue o [academy-dbt](https://github.com/leonardoilha-indicium/academy-dbt)
@@ -554,7 +561,7 @@ Olhando só o código legado, em ordem de impacto provável:
   reconciliation_severity: error}'`, sem limite de partições e com todos os testes. Relê o que
   a execução de 15 min adiou.
 - **Job "Correção"**, encadeado quando o diário termina com erro: full refresh de
-  `int_transactions+` e `fct_transaction_status_history+` e reconciliação de novo (o
+  `int_transactions+` e `int_transaction_status_history+` e reconciliação de novo (o
   equivalente local é `scripts/reconciliar.py`).
 
 A dbt Cloud não roda dois jobs do mesmo ambiente ao mesmo tempo, o que serve de lock.

@@ -53,7 +53,7 @@ flowchart TD
     TT --> R{"Reconciliação<br/>estado salvo = recálculo da fonte?<br/>severidade error"}
     R -->|"sim"| OK(["Diário OK"])
     R -->|"não: job falha"| C["Job Correção<br/>disparado pelo erro do Diário"]
-    C --> FR["dbt build --full-refresh<br/>int_transactions+ e<br/>fct_transaction_status_history+"]
+    C --> FR["dbt build --full-refresh<br/>int_transactions+ e<br/>int_transaction_status_history+"]
     FR --> R2{"Reconciliação<br/>de novo"}
     R2 -->|"zerou"| OK2(["Corrigido em até 24h"])
     R2 -->|"ainda diverge"| AL["Alerta: investigar<br/>a fonte ou o ingestor"]

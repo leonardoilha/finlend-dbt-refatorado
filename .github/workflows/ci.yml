@@ -33,6 +33,9 @@ jobs:
           python scripts/carregar_lote.py 1
           dbt build --exclude tag:legacy
 
+      - name: Arquitetura medalhão (docs/adr/0019)
+        run: python scripts/checar_camadas.py
+
       - name: Prova da invariante (incremental == full refresh)
         run: python scripts/provar_invariante.py
 

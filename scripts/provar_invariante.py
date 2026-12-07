@@ -33,6 +33,9 @@ RAIZ = Path(__file__).resolve().parent.parent
 PASTA = RAIZ / "tmp_invariante"
 TABELAS = [
     "intermediate.int_transactions",
+    "intermediate.int_transaction_status_history",
+    "intermediate.int_settlements",
+    "intermediate.int_merchants",
     "marts.fct_transactions",
     "marts.fct_settlements",
     "marts.dim_merchants",

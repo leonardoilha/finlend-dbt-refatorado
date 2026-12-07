@@ -4,8 +4,9 @@
    comparado com o estado salvo pelos modelos incrementais).
 2. Se algum teste devolver linhas, faz o full refresh SÓ da cadeia afetada:
        reconcile_int_transactions_with_source   -> int_transactions+
-       reconcile_status_history_with_source     -> fct_transaction_status_history+
+       reconcile_status_history_with_source     -> int_transaction_status_history+
        reconcile_fct_transactions_with_int      -> fct_transactions+
+       reconcile_fct_status_history_with_int    -> fct_transaction_status_history+
 3. Roda os testes de novo para confirmar que zerou.
 
 Sai com 0 se terminar reconciliado (com ou sem correção) e 1 se ainda houver divergência.
@@ -33,8 +34,9 @@ RAIZ = Path(__file__).resolve().parent.parent
 # Teste de reconciliação -> seleção do full refresh que corrige o que ele pega.
 CORRECOES = {
     "reconcile_int_transactions_with_source": "int_transactions+",
-    "reconcile_status_history_with_source": "fct_transaction_status_history+",
+    "reconcile_status_history_with_source": "int_transaction_status_history+",
     "reconcile_fct_transactions_with_int": "fct_transactions+",
+    "reconcile_fct_status_history_with_int": "fct_transaction_status_history+",
 }
 
 
