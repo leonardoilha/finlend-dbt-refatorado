@@ -1,0 +1,50 @@
+version: 2
+
+semantic_models:
+  - name: settlements
+    description: >
+      Grão: um repasse (fct_settlements). Única fonte da receita de taxas da FinLend.
+      Tempo principal: settlement_date (data de negócio, Brasília). A taxa é do repasse
+      inteiro: não existe medida de taxa por transação.
+    model: ref('fct_settlements')
+    defaults:
+      agg_time_dimension: settlement_date
+
+    entities:
+      - name: settlement
+        type: primary
+        expr: settlement_id
+      - name: merchant
+        type: foreign
+        expr: merchant_id
+
+    dimensions:
+      - name: settlement_date
+        type: time
+        label: "Data do repasse (Brasília)"
+        type_params:
+          time_granularity: day
+      - name: paid_at_brt
+        type: time
+        label: "Data/hora do pagamento do repasse (Brasília)"
+        type_params:
+          time_granularity: day
+      - name: is_paid
+        type: categorical
+        description: "false enquanto o repasse não foi pago (paid_at nulo)."
+
+    measures:
+      - name: fee_revenue_brl
+        description: "Taxas retidas pela FinLend (receita), em reais."
+        agg: sum
+        expr: fee_amount_brl
+      - name: settled_gross_brl
+        agg: sum
+        expr: gross_amount_brl
+      - name: settled_net_brl
+        description: "Valor líquido repassado ao merchant."
+        agg: sum
+        expr: net_amount_brl
+      - name: settlement_count
+        agg: count
+        expr: settlement_id

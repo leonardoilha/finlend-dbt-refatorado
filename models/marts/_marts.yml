@@ -1,0 +1,189 @@
+version: 2
+
+models:
+  - name: fct_transactions
+    description: >
+      Grão: uma linha por transação (transaction_id), no estado mais recente conhecido.
+      Exclui transações de teste. Inclui todas as transações reais, inclusive as que só
+      foram autorizadas ou falharam: filtre is_captured para "transações realizadas".
+      Fato principal da FinLend, incremental a cada 15 minutos (ver README, Parte 4).
+      Datas de negócio estão em America/Sao_Paulo (colunas *_brt); colunas *_utc são da fonte.
+    config:
+      meta:
+        owner: analytics-engineering
+        grain: transaction_id
+        timezone: America/Sao_Paulo
+        primary_time_dimension: created_at_brt
+        refresh: "incremental a cada 15 min; defasagem típica 15-30 min (ver SEMANTIC_NOTES.md)"
+        llm_hint: >
+          Para volume/TPV use is_captured = true. Para estornos de um período use
+          refunded_at_brt (não created_at_brt). Nome do merchant vem de dim_merchants.
+    columns:
+      - name: transaction_id
+        description: "Chave primária. Identificador da transação."
+        tests: [unique, not_null]
+      - name: merchant_id
+        description: "Merchant dono da transação. Junte com dim_merchants para o nome."
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_merchants')
+                field: merchant_id
+      - name: customer_id
+        description: "Cliente pagador. Para clientes únicos use COUNT DISTINCT; não é somável entre merchants."
+        config:
+          meta: {pii: true, llm_hint: "Contagem distinta não é aditiva: total do trimestre != soma por merchant."}
+        tests: [not_null]
+      - name: payment_method
+        description: "Meio de pagamento: pix, credit_card, debit_card, boleto (minúsculas)."
+        config:
+          meta: {llm_hint: "Pix = payment_method = 'pix'."}
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [pix, credit_card, debit_card, boleto]
+      - name: current_status
+        description: >
+          Status mais recente pela ordem dos eventos (updated_at), não pela ordem de chegada.
+          authorized = autorizada e ainda não capturada; captured = venda efetivada;
+          refunded = estornada; chargeback = contestada; failed = falhou.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [authorized, captured, refunded, chargeback, failed]
+      - name: is_captured
+        description: "Verdadeiro se a transação foi capturada em algum momento (inclui as depois estornadas/contestadas). Base de volume e do denominador da taxa de chargeback."
+        tests: [not_null]
+      - name: is_refunded
+        description: "Status atual é refunded (estorno integral)."
+      - name: is_chargeback
+        description: "Status atual é chargeback. Numerador da taxa de chargeback."
+      - name: amount_cents
+        description: "Valor original da transação em centavos (inteiro). Fonte da verdade monetária."
+        tests: [not_null, non_negative]
+      - name: amount_brl
+        description: "amount_cents / 100 em DECIMAL(18,2). Use para exibir em reais."
+      - name: captured_amount_cents
+        description: "amount_cents se is_captured, senão 0. TPV bruto capturado."
+        tests: [non_negative]
+      - name: reversed_amount_cents
+        description: "amount_cents se estornada ou contestada, senão 0."
+      - name: net_amount_cents
+        description: "TPV líquido: amount_cents se o status atual é captured, senão 0. Não é receita da FinLend (receita = taxas, em fct_settlements)."
+        config:
+          meta: {llm_hint: "Não chame isto de receita/faturamento da FinLend. É volume líquido do merchant."}
+      - name: created_at_utc
+        description: "Criação da transação em UTC (fonte)."
+      - name: created_at_brt
+        description: "Criação da transação no horário de Brasília. Dimensão de tempo principal."
+      - name: created_date_brt
+        description: "Dia de negócio (Brasília) da criação. Partição no BigQuery."
+        tests: [not_null]
+      - name: captured_at_utc
+        tests:
+          - not_before:
+              arguments:
+                other_column: authorized_at_utc
+      - name: refunded_at_utc
+        description: "Quando o estorno aconteceu (UTC)."
+        tests:
+          - not_before:
+              arguments:
+                other_column: captured_at_utc
+      - name: refunded_at_brt
+        description: "Quando o estorno aconteceu, horário de Brasília. Use para 'estornos de hoje'."
+      - name: chargeback_at_utc
+        tests:
+          - not_before:
+              arguments:
+                other_column: captured_at_utc
+      - name: chargeback_at_brt
+        description: "Quando o chargeback foi registrado, horário de Brasília."
+      - name: settlement_id
+        description: "Repasse que cobriu a transação (nulo se ainda não repassada)."
+        tests:
+          - relationships:
+              arguments:
+                to: ref('fct_settlements')
+                field: settlement_id
+      - name: _last_ingested_at
+        description: "Maior _ingested_at entre os eventos da transação. Marca d'água incremental."
+        tests: [not_null]
+      - name: _settlement_ingested_at
+        description: "_ingested_at do repasse vinculado. Marca d'água incremental dos repasses."
+
+  - name: fct_settlements
+    description: >
+      Grão: um repasse (settlement_id). Fonte única da receita de taxas da FinLend
+      (fee_amount_*), reconhecida na settlement_date. A taxa é do repasse inteiro: nunca
+      some taxa a partir de linhas de transação.
+    config:
+      meta:
+        grain: settlement_id
+        primary_time_dimension: settlement_date
+        llm_hint: "'Quanto a FinLend faturou em taxas' = soma de fee_amount_brl por settlement_date."
+    columns:
+      - name: settlement_id
+        tests: [unique, not_null]
+      - name: merchant_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_merchants')
+                field: merchant_id
+      - name: settlement_date
+        description: "Data do repasse (já é data de negócio; assumida em horário de Brasília)."
+        tests: [not_null]
+      - name: is_paid
+        description: "Falso enquanto paid_at é nulo (repasse agendado, ainda não pago)."
+      - name: fee_amount_cents
+        description: "Taxa retida pela FinLend no repasse inteiro, em centavos."
+        tests: [not_null, non_negative]
+      - name: fee_amount_brl
+        description: "Taxa em reais (DECIMAL). Receita da FinLend."
+      - name: gross_amount_cents
+        tests: [not_null, non_negative]
+      - name: net_amount_cents
+        tests: [not_null]
+
+  - name: dim_merchants
+    description: >
+      Grão: um merchant, estado atual (SCD tipo 1). trade_name pode mudar entre cargas;
+      filtre merchants por merchant_id quando possível.
+    config:
+      meta:
+        grain: merchant_id
+        llm_hint: "Para achar o merchant X pelo nome, use ILIKE em trade_name e confirme o merchant_id."
+    columns:
+      - name: merchant_id
+        tests: [unique, not_null]
+      - name: trade_name
+        description: "Nome fantasia atual. Pode mudar (ex.: 'Mercado Bom Preco' -> 'Mercado Bom Preco Express')."
+        tests: [not_null]
+      - name: legal_name
+        description: "Razão social."
+      - name: mcc_code
+        description: "Merchant Category Code (ramo de atividade)."
+
+  - name: merchant_summary
+    description: >
+      Grão: um merchant. Resumo de toda a história (sem filtro de período). Substitui o
+      merchant_summary legado com taxas sem fan-out e taxa de chargeback correta.
+    columns:
+      - name: merchant_id
+        tests: [unique, not_null]
+      - name: chargeback_rate
+        description: "chargebacks / transações capturadas (ever captured). Sem filtro de período."
+
+  - name: rpt_reference_dates
+    description: >
+      Grão: uma linha. Relógio oficial para perguntas relativas: agora = maior _ingested_at
+      de raw.transactions, em horário de Brasília, com os limites de hoje, semana, mês e
+      trimestre já calculados.
+    columns:
+      - name: reference_id
+        tests: [unique, not_null]

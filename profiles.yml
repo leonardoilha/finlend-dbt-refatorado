@@ -1,0 +1,11 @@
+finlend:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      # O caminho pode ser trocado por variável de ambiente; o script da Parte 4 usa isso
+      # para montar dois bancos independentes (incremental x full refresh).
+      path: "{{ env_var('DUCKDB_PATH', 'finlend.duckdb') }}"
+      threads: 4
+      settings:
+        TimeZone: "UTC"

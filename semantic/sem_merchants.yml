@@ -1,0 +1,50 @@
+version: 2
+
+semantic_models:
+  - name: merchants
+    description: >
+      Grão: um merchant (dim_merchants), estado atual. trade_name muda com o tempo:
+      relatórios históricos mostram o nome atual.
+    model: ref('dim_merchants')
+
+    entities:
+      - name: merchant
+        type: primary
+        expr: merchant_id
+
+    dimensions:
+      - name: trade_name
+        type: categorical
+        description: "Nome fantasia atual. Para filtrar 'merchant X', prefira merchant_id."
+      - name: legal_name
+        type: categorical
+      - name: mcc_code
+        type: categorical
+
+  - name: reference_dates
+    description: >
+      Grão: uma linha. Relógio oficial ("agora" = maior _ingested_at, em Brasília) e limites
+      de período já calculados. O agente consulta isto antes de qualquer pergunta relativa.
+    model: ref('rpt_reference_dates')
+
+    entities:
+      - name: reference
+        type: primary
+        expr: reference_id
+
+    dimensions:
+      - name: as_of_brt
+        type: categorical
+        description: "Agora, em horário de Brasília."
+      - name: today_brt
+        type: categorical
+      - name: previous_week_start
+        type: categorical
+      - name: previous_week_end
+        type: categorical
+      - name: previous_month_start
+        type: categorical
+      - name: previous_month_end
+        type: categorical
+      - name: current_quarter_start
+        type: categorical

@@ -1,0 +1,44 @@
+name: finlend
+version: "2.0.0"
+config-version: 2
+profile: finlend
+
+# A pasta semantic/ guarda a camada semântica (MetricFlow). Ela entra em model-paths
+# só para o dbt ler os YAML de semantic_models e metrics.
+model-paths: ["models", "semantic"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+analysis-paths: ["analyses"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+vars:
+  # Fuso de negócio. Todos os timestamps raw estão em UTC.
+  business_timezone: "America/Sao_Paulo"
+  # Margem de segurança (horas) aplicada às marcas d'água do modelo incremental.
+  incremental_lookback_hours: 3
+  # Liga os modelos legados (somente para o diagnóstico / comparação). Desligado por padrão.
+  enable_legacy: false
+
+models:
+  finlend:
+    +persist_docs:
+      relation: true
+      columns: true
+    staging:
+      +schema: staging
+      +materialized: view
+    marts:
+      +schema: marts
+      +materialized: table
+    utils:
+      +schema: utils
+      +materialized: table
+    legacy:
+      +schema: legacy
+      +enabled: "{{ var('enable_legacy', false) }}"
+      +tags: ["legacy"]
+
+tests:
+  finlend:
+    +severity: error

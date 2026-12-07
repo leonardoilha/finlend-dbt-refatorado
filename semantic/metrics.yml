@@ -1,0 +1,100 @@
+version: 2
+
+metrics:
+  - name: captured_transactions
+    label: "Transações capturadas"
+    description: >
+      Quantidade de transações capturadas (vendas efetivadas, inclusive as depois
+      estornadas). É o "volume de transações" padrão. Tempo: data da transação (Brasília).
+    type: simple
+    type_params:
+      measure: captured_transactions
+
+  - name: captured_tpv_brl
+    label: "TPV capturado (R$)"
+    description: "Valor bruto das transações capturadas, em reais. 'Volume financeiro'."
+    type: simple
+    type_params:
+      measure: captured_tpv_brl
+
+  - name: net_tpv_brl
+    label: "TPV líquido (R$)"
+    description: >
+      Capturado menos estornos e chargebacks, pelo estado atual. Volume do merchant, NÃO é
+      receita da FinLend. Pode cair para dias passados quando chega um estorno.
+    type: simple
+    type_params:
+      measure: net_tpv_brl
+
+  - name: chargeback_transactions
+    label: "Chargebacks (coorte)"
+    description: "Transações capturadas no período que hoje estão em chargeback."
+    type: simple
+    type_params:
+      measure: chargeback_transactions_by_cohort
+
+  - name: chargeback_rate
+    label: "Taxa de chargeback"
+    description: >
+      Numerador: transações capturadas no período cujo status atual é chargeback.
+      Denominador: transações capturadas no período (inclui estornadas e contestadas).
+      Período pela data da transação (coorte, Brasília). Exclui teste, falhas e só
+      autorizadas. Coortes recentes ficam subestimadas: chargebacks chegam semanas depois.
+    type: ratio
+    type_params:
+      numerator: chargeback_transactions
+      denominator: captured_transactions
+
+  - name: refunded_transactions
+    label: "Transações estornadas"
+    description: >
+      Quantidade de estornos pelo momento em que o estorno ocorreu (refunded_at_brt), não
+      pela data da venda. Use para "quantos estornos hoje".
+    type: simple
+    type_params:
+      measure: refunded_transactions_by_event
+
+  - name: chargebacks_registered
+    label: "Chargebacks registrados (evento)"
+    description: "Chargebacks pelo momento em que foram registrados (chargeback_at_brt)."
+    type: simple
+    type_params:
+      measure: chargeback_transactions_by_event
+
+  - name: unique_customers
+    label: "Clientes únicos"
+    description: >
+      Clientes distintos com ao menos uma transação capturada. Contagem distinta: o total
+      de um período NÃO é a soma dos merchants nem a soma dos meses.
+    type: simple
+    type_params:
+      measure: unique_paying_customers
+
+  - name: transaction_attempts
+    label: "Tentativas de transação"
+    description: "Todas as transações reais, inclusive falhas e só autorizadas."
+    type: simple
+    type_params:
+      measure: transaction_attempts
+
+  - name: fee_revenue_brl
+    label: "Receita de taxas (R$)"
+    description: >
+      Faturamento da FinLend: taxas retidas nos repasses, pela data do repasse
+      (settlement_date, Brasília). Inclui repasses agendados ainda não pagos (filtre
+      settlement__is_paid para só os pagos).
+    type: simple
+    type_params:
+      measure: fee_revenue_brl
+
+  - name: settled_net_brl
+    label: "Repassado aos merchants (R$)"
+    type: simple
+    type_params:
+      measure: settled_net_brl
+
+  - name: settlement_count
+    label: "Repasses"
+    type: simple
+    type_params:
+      measure: settlement_count

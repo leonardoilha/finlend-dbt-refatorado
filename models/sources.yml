@@ -1,0 +1,68 @@
+version: 2
+
+sources:
+  - name: raw
+    description: >
+      Dados brutos carregados pelo ingestor (scripts/carregar_lote.py). Todos os timestamps
+      estão em UTC. A FinLend opera no horário de Brasília (America/Sao_Paulo).
+    schema: raw
+    loaded_at_field: _ingested_at
+    freshness:
+      # Receita do dia é atualizada a cada 15 minutos: acima de 1h sem dados é alerta.
+      warn_after: {count: 1, period: hour}
+      error_after: {count: 6, period: hour}
+    tables:
+      - name: transactions
+        description: >
+          Log append-only de mudanças de status. Cada mudança de status de uma transação
+          chega como uma nova linha com o mesmo transaction_id. O ingestor também reenvia
+          linhas (mesmo status e mesmo updated_at, _ingested_at diferente) e entrega fora de
+          ordem: a ordem de chegada (_ingested_at) não é a ordem dos eventos (updated_at).
+          Grão: uma linha por entrega de evento de status.
+        columns:
+          - name: transaction_id
+            description: "Identificador da transação. Repete a cada mudança de status."
+            tests: [not_null]
+          - name: merchant_id
+            tests: [not_null]
+          - name: customer_id
+          - name: amount_cents
+            description: "Valor original da transação, em centavos. Não muda entre versões."
+          - name: status
+            tests:
+              - accepted_values:
+                  arguments:
+                    values: [authorized, captured, refunded, chargeback, failed, test]
+          - name: payment_method
+          - name: created_at
+            description: "Criação da transação (UTC). Igual em todas as versões."
+          - name: updated_at
+            description: "Momento da mudança de status (UTC). Define a ordem dos eventos."
+          - name: metadata
+            description: "Payload bruto do adquirente (acquirer, nsu, card_brand, installments)."
+          - name: _ingested_at
+            description: "Quando a linha chegou ao warehouse (UTC). Base da marca d'água incremental."
+
+      - name: merchants
+        description: "Cadastro de merchants. Sobrescrito a cada carga, sem histórico."
+        loaded_at_field: "cast(null as timestamp)"
+        freshness: null
+        columns:
+          - name: id
+            tests: [unique, not_null]
+
+      - name: settlements
+        description: "Uma linha por repasse ao merchant. Append."
+        freshness:
+          warn_after: {count: 30, period: hour}
+          error_after: {count: 54, period: hour}
+        columns:
+          - name: settlement_id
+            tests: [not_null]
+          - name: transaction_ids
+            description: "Array com as transações cobertas pelo repasse."
+          - name: fee_amount_cents
+            description: "Taxa retida pela FinLend no repasse INTEIRO (não por transação)."
+          - name: settlement_date
+          - name: paid_at
+            description: "Nulo enquanto o repasse não foi pago."

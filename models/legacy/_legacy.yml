@@ -1,0 +1,9 @@
+version: 2
+
+models:
+  - name: legacy_stg_transactions
+    description: "LEGADO (só para diagnóstico). Cópia do stg_transactions original adaptada ao DuckDB. Não usar."
+  - name: legacy_revenue_report
+    description: "LEGADO (só para diagnóstico). Cópia do revenue_report original adaptada ao DuckDB. Não usar."
+  - name: legacy_merchant_summary
+    description: "LEGADO (só para diagnóstico). Cópia do merchant_summary original adaptada ao DuckDB. Não usar."

@@ -1,0 +1,95 @@
+version: 2
+
+semantic_models:
+  - name: transactions
+    description: >
+      Grão: uma linha por transação (fct_transactions), estado atual, sem transações de
+      teste. Tempo principal: created_at_brt, interpretado em America/Sao_Paulo (UTC-3).
+      Medidas de estorno usam refunded_at_brt e de chargeback usam chargeback_at_brt como
+      tempo de agregação, porque "estornos de hoje" se refere a quando o estorno ocorreu.
+    model: ref('fct_transactions')
+    defaults:
+      agg_time_dimension: created_at_brt
+
+    entities:
+      - name: transaction
+        type: primary
+        expr: transaction_id
+      - name: merchant
+        type: foreign
+        expr: merchant_id
+      - name: customer
+        type: foreign
+        expr: customer_id
+      - name: settlement
+        type: foreign
+        expr: settlement_id
+
+    dimensions:
+      - name: created_at_brt
+        type: time
+        label: "Data/hora da transação (Brasília)"
+        description: "Criação da transação no horário de Brasília. Tempo principal."
+        type_params:
+          time_granularity: day
+      - name: refunded_at_brt
+        type: time
+        label: "Data/hora do estorno (Brasília)"
+        type_params:
+          time_granularity: day
+      - name: chargeback_at_brt
+        type: time
+        label: "Data/hora do chargeback (Brasília)"
+        type_params:
+          time_granularity: day
+      - name: payment_method
+        type: categorical
+        description: "pix, credit_card, debit_card, boleto (minúsculas)."
+      - name: current_status
+        type: categorical
+        description: "authorized, captured, refunded, chargeback, failed. Estado atual."
+      - name: is_captured
+        type: categorical
+        description: "true se a transação foi capturada em algum momento."
+      - name: card_brand
+        type: categorical
+      - name: acquirer
+        type: categorical
+      - name: installments
+        type: categorical
+
+    measures:
+      - name: transaction_attempts
+        description: "Todas as transações reais (inclui só autorizadas e falhas). Raramente é o que o usuário quer."
+        agg: count
+        expr: transaction_id
+      - name: captured_transactions
+        description: "Transações capturadas (inclui as depois estornadas/contestadas)."
+        agg: sum
+        expr: "case when is_captured then 1 else 0 end"
+      - name: captured_tpv_brl
+        description: "Valor bruto capturado em reais."
+        agg: sum
+        expr: "case when is_captured then amount_brl else 0 end"
+      - name: net_tpv_brl
+        description: "Valor capturado menos estornos e chargebacks (estado atual), em reais."
+        agg: sum
+        expr: net_amount_brl
+      - name: chargeback_transactions_by_cohort
+        description: "Transações capturadas cujo status atual é chargeback, contadas na data da transação."
+        agg: sum
+        expr: "case when is_chargeback then 1 else 0 end"
+      - name: refunded_transactions_by_event
+        description: "Transações estornadas, contadas no momento do estorno (refunded_at_brt)."
+        agg: sum
+        expr: "case when refunded_at_utc is not null then 1 else 0 end"
+        agg_time_dimension: refunded_at_brt
+      - name: chargeback_transactions_by_event
+        description: "Chargebacks contados no momento do chargeback (chargeback_at_brt)."
+        agg: sum
+        expr: "case when chargeback_at_utc is not null then 1 else 0 end"
+        agg_time_dimension: chargeback_at_brt
+      - name: unique_paying_customers
+        description: "Clientes distintos com transação capturada. NÃO aditivo entre merchants/períodos."
+        agg: count_distinct
+        expr: "case when is_captured then customer_id end"
