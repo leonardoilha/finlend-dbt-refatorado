@@ -20,10 +20,11 @@ pip install -r requirements.txt
 export DBT_PROFILES_DIR=.
 
 python scripts/carregar_lote.py 1        # carrega o lote 1 no schema raw (finlend.duckdb)
-dbt build                                # 12 modelos + 100 testes (esperado: 2 avisos, ver abaixo)
+dbt build                                # 12 modelos + 102 testes (esperado: 2 avisos, ver abaixo)
 
 ./scripts/perguntas_semanticas.sh        # Parte 3: as 5 perguntas no MetricFlow -> resultados/
 python scripts/provar_invariante.py      # Parte 4: incremental == full refresh (sai 1 se diferente)
+python scripts/demonstrar_reconciliacao.py  # Parte 4: linha perdida é acusada e corrigida (ADR-0016)
 
 # Opcional, em outro ambiente: SQL compilado para BigQuery é válido (sem conexão)
 # pip install -r requirements-bigquery.txt && python scripts/validar_bigquery.py
@@ -35,7 +36,7 @@ python scripts/demonstrar_nao_determinismo.py
 
 Versões testadas: dbt-core 1.12.8, dbt-duckdb 1.11.1, dbt-metricflow 0.16.0, DuckDB 2.0.
 
-O `dbt build` sobre o lote 1 roda 12 modelos e 100 testes, com 98 testes ok e **2 avisos intencionais**:
+O `dbt build` sobre o lote 1 roda 12 modelos e 102 testes, com 100 testes ok e **2 avisos intencionais**:
 
 - 17 transações aparecem em repasses do lote 1 mas só chegam no lote 2. O teste de
   relacionamento tem severidade `warn` porque isso é atraso do ingestor, não erro do modelo.
@@ -297,10 +298,15 @@ menos 3 horas. Isso acontece, por exemplo, num backfill que grava o horário ori
 commit do ingestor que demora mais de 3 horas para ficar visível. Nesse caso a linha fica
 fora até o próximo full refresh. Duas proteções:
 
-1. O teste `assert_current_status_follows_event_time` recalcula o estado a partir de todo o
-   raw e falha se o fato divergir. No BigQuery eu o rodaria na execução diária.
-2. Um `--full-refresh` semanal (de madrugada, no domingo) como rede de segurança, o que é
-   barato porque é uma vez por semana e não 96 vezes por dia.
+1. O teste `assert_current_status_follows_event_time` recalcula o status a partir de todo o
+   raw e falha se o fato divergir.
+2. **Reconciliação diária** ([ADR-0016](docs/adr/0016-reconciliacao-diaria-do-incremental.md)):
+   dois testes com a tag `reconciliation` recalculam o estado inteiro (status, momentos,
+   repasse e histórico) direto da fonte e comparam com o que o incremental salvou.
+   `scripts/reconciliar.py` roda esses testes e, se algum acusar, faz o full refresh só da
+   cadeia afetada. `scripts/demonstrar_reconciliacao.py` prova o ciclo: um estorno gravado
+   com `_ingested_at` 5h antes da marca d'água fica fora do incremental, é acusado e é
+   corrigido. Custo estimado no BigQuery: ~66 GB e ~US$ 0,40 por dia no cenário abaixo ⚠️.
 
 Com a proposta de `incremental_predicates`, outro caso é a mudança de status em transação
 com mais de 35 dias: ela espera até a execução diária, com no máximo 24 horas de atraso.
@@ -397,7 +403,7 @@ estava errada ou incompleta e precisei intervir:
    decisões que mais mudam número e hoje são suposições minhas.
 2. **CI:** `dbt build` + `provar_invariante.py` em cada PR, com o slim CI do dbt
    (`state:modified+`).
-3. **Orquestração** da execução de 15 minutos + execução diária ampla + full refresh semanal,
+3. **Orquestração** da execução de 15 minutos + execução diária ampla com reconciliação,
    com freshness como gate e alerta (esboço na Parte 6).
 4. **Snapshot de merchants (SCD 2)** e testes de anomalia de volume (queda de TPV por
    merchant, pico de chargeback).
@@ -451,8 +457,9 @@ Olhando só o código legado, em ordem de impacto provável:
   `dbt build -s fct_transactions+ fct_settlements+`. Retry de 2 tentativas com backoff;
   falha de teste com severidade `error` alerta no canal de dados.
 - **Diário, às 3h:** o mesmo modelo sem o limite de `incremental_predicates`, mais o build
-  completo com todos os testes.
-- **Semanal, domingo de madrugada:** `--full-refresh` + `provar_invariante` como auditoria.
+  completo com todos os testes e `scripts/reconciliar.py` (full refresh só da cadeia
+  afetada, e só se a reconciliação acusar; ADR-0016). A execução de 15 minutos usa
+  `--exclude tag:reconciliation`.
 
 Os jobs compartilham um lock para que a execução de 15 minutos não rode em paralelo com a
 diária, já que as duas fazem MERGE na mesma tabela.

@@ -24,4 +24,5 @@ não se edita: mudar de ideia gera um ADR novo que o substitui.
 | [0013](0013-escopo-de-compatibilidade-com-bigquery.md) | Mesmo código para DuckDB e BigQuery, com macros de dialeto | transversal | Aceita |
 | [0014](0014-taxa-em-risco-e-repasse-de-venda-estornada.md) | Taxa em risco e repasse de venda já estornada | Partes 2 e 3 | Aceita |
 | [0015](0015-intermediate-utc-e-marts-em-brasilia.md) | Estado em UTC na intermediate, fato só com datas de Brasília | Partes 2 e 4 | Aceita |
+| [0016](0016-reconciliacao-diaria-do-incremental.md) | Reconciliação diária do incremental com full refresh condicional | Partes 4 e 6 | Aceita |
 | [0017](0017-chargeback-duas-regras-e-agente-pergunta.md) | Taxa de chargeback com duas regras, e o agente pergunta qual usar | Parte 3 | Aceita |
