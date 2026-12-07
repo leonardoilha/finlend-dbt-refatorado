@@ -33,6 +33,7 @@ TABELAS = [
     "marts.fct_settlements",
     "marts.dim_merchants",
     "marts.merchant_summary",
+    "marts.fct_transaction_status_history",
 ]
 
 

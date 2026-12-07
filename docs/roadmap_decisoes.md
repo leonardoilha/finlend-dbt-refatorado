@@ -71,6 +71,7 @@ flowchart TD
 |---|---|---|---|---|
 | Grão do fato principal | ✅ Uma linha por transação, estado atual | Tabela de eventos como fato; snapshot SCD 2 | O agente erraria o dedup; histórico de status não foi pedido | [0003](adr/0003-grao-e-status-atual-por-updated-at.md) |
 | Como escolher o status atual | ✅ `arg_max` por `updated_at`, desempate por precedência | `row_number` por `_ingested_at` | Medido: erra 212 transações | [0003](adr/0003-grao-e-status-atual-por-updated-at.md) |
+| Histórico de status ("qual era o status em X") | ✅ `fct_transaction_status_history` com `[valid_from, valid_to)` e recálculo da transação inteira no incremental | Snapshot do dbt; fechar só a última linha; `9999-12-31` | Snapshot usa horário de ingestão; 153 eventos fora de ordem quebram o "fechar a última" | [0012](adr/0012-historico-de-status-com-valid-from-valid-to.md) |
 | Deduplicar no staging ou no fato | ✅ No fato, com agregações idempotentes | Dedup no staging | O incremental precisaria reler tudo ou deduplicar duas vezes | [0003](adr/0003-grao-e-status-atual-por-updated-at.md) |
 | O que é "receita" da FinLend | ✅ Taxas dos repasses ⚠️ | TPV (como o legado) | O enunciado diz que a taxa é "retida pela FinLend" | [0004](adr/0004-receita-de-taxas-no-grao-do-repasse.md) |
 | Como ligar transação e repasse | ✅ Ponte com join por igualdade | `in unnest()`; `distinct` em cima do fan-out | Cross join filtrado no BigQuery; `distinct` em valor é frágil | [0004](adr/0004-receita-de-taxas-no-grao-do-repasse.md) |
@@ -136,7 +137,7 @@ flowchart TD
 | O que é "pronto" para o near real time | 🟡 SLO: ≤ 15 min em 95% das execuções; defasagem ≤ 30 min em 95% ⚠️ | 100% das execuções; SLO por horário da transação | 100% vira alerta ignorado; o atraso do ingestor (p95 29 min) não é do dbt | [0008](adr/0008-orquestracao-e-slo-de-15-minutos.md) |
 
 **Critério de sucesso da etapa:** `provar_invariante.py` com 0 linhas de diferença nas quatro
-tabelas de marts e segunda execução sem dados novos idêntica (verificado em 2026-12-07, também
+tabelas de marts (cinco, com o histórico de status) e segunda execução sem dados novos idêntica (verificado em 2026-12-07, também
 depois da refatoração de estilo).
 
 ## Etapa 5 — Documento de decisões
