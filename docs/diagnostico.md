@@ -131,9 +131,11 @@ numerador é **zero para todos os merchants**, quando o certo é 85 chargebacks.
 corrigido, falta definir o denominador (todas as linhas? só capturadas?) e o período (data
 da venda ou do chargeback?). M017, por exemplo, tem taxa real de 4,8% e o legado mostra 0%.
 
-**Correção.** Numerador: transações capturadas cujo status atual é chargeback.
-Denominador: transações capturadas (inclui as depois estornadas). Período: data da
-transação (coorte). Está no `merchant_summary` e como métrica ratio no MetricFlow.
+**Correção.** Denominador: transações capturadas no período (inclui as depois estornadas).
+Numerador da regra oficial: chargebacks registrados no período, como medem as bandeiras
+([ADR-0020](adr/0020-chargeback-regra-padrao-por-evento.md)); a coorte (chargebacks das
+vendas do período) fica como métrica secundária. As duas são métricas ratio no MetricFlow.
+No `merchant_summary`, que cobre a história inteira, as duas regras coincidem.
 
 ## 6. Custo no BigQuery (alta, custo)
 

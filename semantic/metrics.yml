@@ -26,40 +26,41 @@ metrics:
     type_params:
       measure: net_tpv_brl
 
-  - name: chargeback_transactions
+  - name: chargeback_rate
+    label: "Taxa de chargeback (padrão das bandeiras)"
+    description: >
+      REGRA OFICIAL (ADR-0020). Numerador: chargebacks registrados no período
+      (chargeback_at_brt), de vendas de qualquer data. Denominador: transações capturadas
+      no período (data da venda, Brasília). É como Visa e Mastercard medem o lojista, e a
+      multa recai sobre a credenciadora. Exclui teste, falhas e só autorizadas. Ratio de
+      somas, nunca média de taxas.
+      AGENTE: use esta métrica para "taxa de chargeback" e diga que é a regra das bandeiras.
+      Um merchant pode aparecer alto por chargebacks de vendas antigas; para "a qualidade das
+      vendas do período piorou?", use chargeback_rate_by_cohort e avise que coortes recentes
+      ainda vão subir.
+    type: ratio
+    type_params:
+      numerator: chargebacks_registered
+      denominator: captured_transactions
+
+  - name: chargeback_transactions_by_cohort
     label: "Chargebacks (coorte)"
-    description: "Transações capturadas no período que hoje estão em chargeback."
+    description: "Transações capturadas no período que hoje estão em chargeback (data da venda)."
     type: simple
     type_params:
       measure: chargeback_transactions_by_cohort
 
-  - name: chargeback_rate
+  - name: chargeback_rate_by_cohort
     label: "Taxa de chargeback (coorte)"
     description: >
-      Numerador: transações capturadas no período cujo status atual é chargeback.
-      Denominador: transações capturadas no período (inclui estornadas e contestadas).
-      Período pela data da transação (coorte, Brasília). Exclui teste, falhas e só
-      autorizadas. Coortes recentes ficam subestimadas: chargebacks chegam semanas depois.
-      AGENTE: a regra oficial não está definida (ADR-0017). Em pergunta sobre "taxa de
-      chargeback", consulte também chargeback_rate_by_event, mostre as duas lado a lado,
-      explique a diferença em uma frase e pergunte qual regra a pessoa quer usar.
+      Métrica secundária (ADR-0020). Numerador: transações capturadas no período cujo status
+      atual é chargeback. Denominador: transações capturadas no período. Período pela data
+      da transação (coorte, Brasília). Mede a qualidade das vendas do período. Coortes
+      recentes ficam subestimadas: chargebacks chegam semanas depois da venda.
+      AGENTE: não use como resposta padrão para "taxa de chargeback"; use chargeback_rate.
     type: ratio
     type_params:
-      numerator: chargeback_transactions
-      denominator: captured_transactions
-
-  - name: chargeback_rate_by_event
-    label: "Taxa de chargeback (evento)"
-    description: >
-      Numerador: chargebacks registrados no período (chargeback_at_brt), de vendas de
-      qualquer data. Denominador: transações capturadas no período (data da venda).
-      Numerador e denominador falam de vendas diferentes: um merchant com vendas antigas
-      contestadas agora aparece com taxa alta mesmo sem chargeback nas vendas do período.
-      AGENTE: nunca responda só com esta métrica; mostre junto com chargeback_rate e
-      pergunte qual regra a pessoa quer usar (ADR-0017).
-    type: ratio
-    type_params:
-      numerator: chargebacks_registered
+      numerator: chargeback_transactions_by_cohort
       denominator: captured_transactions
 
   - name: refunded_transactions

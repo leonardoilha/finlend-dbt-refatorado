@@ -39,13 +39,14 @@ rodar 0_relogio "--group-by reference__as_of_brt,reference__today_brt,reference_
 # 1. Volume Pix do merchant X (M002) no último mês (outubro/2026, mês-calendário anterior).
 rodar 1_pix_merchant_ultimo_mes "--metrics captured_transactions,captured_tpv_brl --group-by merchant,merchant__trade_name --where \"{{ Entity('merchant') }} = 'M002' AND {{ Dimension('transaction__payment_method') }} = 'pix'\" --start-time 2026-10-01 --end-time 2026-10-31"
 
-# 2. Taxa de chargeback por merchant neste trimestre (01/10 a 20/11). O corte > 2% é
-#    aplicado sobre o resultado (ver SEMANTIC_NOTES.md: o filtro de métrica do MetricFlow
-#    ignora o intervalo de tempo).
-rodar 2_chargeback_trimestre "--metrics chargeback_rate,chargeback_transactions,captured_transactions --group-by merchant,merchant__trade_name --start-time 2026-10-01 --end-time 2026-11-20 --order -chargeback_rate,merchant"
-# 2b. A mesma pergunta pela regra de evento. A regra oficial não está definida (ADR-0017): o
-#     agente mostra as duas e pergunta qual a pessoa quer usar.
-rodar 2b_chargeback_trimestre_por_evento "--metrics chargeback_rate_by_event,chargebacks_registered,captured_transactions --group-by merchant,merchant__trade_name --start-time 2026-10-01 --end-time 2026-11-20 --order -chargeback_rate_by_event,merchant"
+# 2. Taxa de chargeback por merchant neste trimestre (01/10 a 20/11), pela regra oficial
+#    (ADR-0020): chargebacks registrados no período sobre vendas do período, como medem as
+#    bandeiras. O corte > 2% é aplicado sobre o resultado (ver SEMANTIC_NOTES.md: o filtro de
+#    métrica do MetricFlow ignora o intervalo de tempo).
+rodar 2_chargeback_trimestre "--metrics chargeback_rate,chargebacks_registered,captured_transactions --group-by merchant,merchant__trade_name --start-time 2026-10-01 --end-time 2026-11-20 --order -chargeback_rate,merchant"
+# 2b. Métrica secundária: coorte das vendas do trimestre (qualidade das vendas; coortes
+#     recentes ainda vão subir).
+rodar 2b_chargeback_trimestre_por_coorte "--metrics chargeback_rate_by_cohort,chargeback_transactions_by_cohort,captured_transactions --group-by merchant,merchant__trade_name --start-time 2026-10-01 --end-time 2026-11-20 --order -chargeback_rate_by_cohort,merchant"
 
 # 3. Receita de taxas na última semana (segunda 09/11 a domingo 15/11).
 rodar 3_taxas_ultima_semana "--metrics fee_revenue_brl,settlement_count --start-time 2026-11-09 --end-time 2026-11-15"

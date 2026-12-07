@@ -1,6 +1,6 @@
 # ADR-0017: Taxa de chargeback com duas regras, e o agente pergunta qual usar
 
-- **Status:** Aceita
+- **Status:** Substituída por [ADR-0020](0020-chargeback-regra-padrao-por-evento.md)
 - **Data:** 2026-12-07
 - **Etapa do desafio:** Parte 3 (substitui o item "taxa de chargeback por coorte" do [ADR-0007](0007-camada-semantica-metricflow.md))
 - **Decisores:** Leonardo
