@@ -11,6 +11,65 @@ enunciado ([`legacy/`](legacy/)) e entrega:
 | 4. Incremental | [`models/intermediate/int_transactions.sql`](models/intermediate/int_transactions.sql), [`models/marts/fct_transactions.sql`](models/marts/fct_transactions.sql), [`scripts/provar_invariante.py`](scripts/provar_invariante.py) e a [seção abaixo](#parte-4--near-real-time) |
 | 5. Decisões | [seção abaixo](#parte-5--decisões), [ADRs](docs/adr/README.md) e [mapa de decisões por etapa](docs/roadmap_decisoes.md) |
 | 6. Extra: custo | [seção abaixo](#parte-6-extra--por-que-a-conta-do-bigquery-triplicou) |
+| Impacto e ROI | [seção abaixo](#impacto-e-roi) |
+
+## Impacto e ROI
+
+Resumo do que as mudanças corrigem e quanto valem. Valores em R$ vêm do lote 1 (amostra de 20
+lojistas); valores em US$ dependem de um cenário ilustrativo ⚠️ (explicado abaixo).
+
+### Números que estavam errados (lote 1)
+
+| Indicador | Legado | Correto | O que muda |
+|---|---|---|---|
+| Receita de taxas | R$ 29.534 | R$ 10.070 | Legado inflava 2,93x: R$ 19,5 mil de receita que não existe |
+| TPV | R$ 612 mil ou R$ 530 mil | R$ 571 mil | Legado oscilava R$ 81,7 mil entre execuções; agora é determinístico |
+| Chargebacks | 0 | 85 | Lojista M017 aparecia com 0%; o real é 4,8% |
+| Vendas no dia certo | 79,1% | 100% | 1.460 vendas (R$ 134 mil) caíam no dia errado por fuso; "hoje" saía 64% inflado |
+| Status da transação | aleatório | determinístico | 441 estornos ficavam escondidos |
+
+### Dinheiro que não aparecia
+
+- **R$ 9.089,78** em 115 vendas estornadas antes do repasse e repassadas mesmo assim
+  ([ADR-0014](docs/adr/0014-taxa-em-risco-e-repasse-de-venda-estornada.md)).
+- **R$ 662,91** de taxa em risco, 6,6% da receita de taxas.
+- **Chargeback acima de 2%:** 6 lojistas pela regra por evento contra 2 pela regra por coorte; o
+  agente mostra as duas e pergunta qual vale
+  ([ADR-0017](docs/adr/0017-chargeback-duas-regras-e-agente-pergunta.md)).
+
+### Custo de BigQuery ⚠️
+
+Cenário ilustrativo: 1 milhão de transações por dia, 6 meses de histórico, US$ 6,25 por TiB lido,
+execução a cada 15 minutos.
+
+| | Legado (full refresh a cada execução) | Novo (incremental + reconciliação diária) |
+|---|---|---|
+| Volume lido | ~8,6 TB/dia | dezenas de GB/dia + ~66 GB da reconciliação |
+| Custo mensal | ~US$ 1.470 | ~US$ 20 a 30 |
+
+Conta do legado: ~8,6 TB/dia × 30 dias ≈ 235 TiB/mês × US$ 6,25 ≈ US$ 1.470. Economia estimada:
+**~US$ 1.440/mês (~US$ 17 mil/ano)**. As causas do custo estão na
+[Parte 6](#parte-6-extra--por-que-a-conta-do-bigquery-triplicou) e o custo da reconciliação no
+[ADR-0016](docs/adr/0016-reconciliacao-diaria-do-incremental.md).
+
+### Operação
+
+- Reconstrução completa a cada execução → incremental dentro do SLO de 15 min no dbt; atraso
+  ponta a ponta p95 de 40,5 min, dominado pelo ingestor
+  ([ADR-0018](docs/adr/0018-orquestracao-dbt-cloud-e-slo.md)).
+- Transação atrasada que escapa da janela incremental é corrigida em até 24h pela reconciliação.
+- 103 testes sobre 12 modelos, prova da invariante incremental = full refresh na CI e sintaxe
+  BigQuery validada sem conexão.
+
+### Ordem de importância
+
+1. Receita de taxas correta (era quase o triplo).
+2. Números estáveis entre execuções.
+3. Custo de BigQuery.
+4. Chargeback visível por lojista.
+5. Vendas no dia certo (fuso de Brasília).
+6. Reconciliação dos R$ 9 mil repassados indevidamente.
+7. Dados em quase tempo real.
 
 ## Como rodar
 
