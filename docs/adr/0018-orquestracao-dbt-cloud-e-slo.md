@@ -52,8 +52,8 @@ sempre responde com "dados até HH:MM" (`rpt_reference_dates`).
 ```
  Job "15 min"   cron */15 * * * *
    1. dbt source freshness            (raw parado -> erro, alerta, não segue)
-   2. dbt build -s int_transactions+ fct_settlements+
-          --exclude tag:full_scan --vars '{limit_merge_days: 35}'
+   2. dbt build --exclude tag:full_scan metricflow_time_spine
+          --vars '{limit_merge_days: 35}'
  Job "Diário 3h"  cron 0 6 * * *  (3h em Brasília = 6h UTC)
    1. dbt build --vars '{incremental_lookback_hours: 27, reconciliation_severity: error}'
           (sem limite de partições, todos os testes, inclusive reconciliação)
@@ -63,6 +63,13 @@ sempre responde com "dados até HH:MM" (`rpt_reference_dates`).
  CI  Slim CI da Cloud (state:modified+) ou o workflow atual do GitHub Actions
 ```
 
+- **Código dos jobs:** [`orchestration/dbt_cloud/jobs.yml`](../../orchestration/dbt_cloud/jobs.yml)
+  (formato dbt-jobs-as-code; aplicado com `plan`/`sync`). Desenho e equivalente local em
+  [`orchestration/README.md`](../../orchestration/README.md).
+- **O job de 15 min roda o DAG inteiro** (menos o time spine estático e os testes `full_scan`),
+  e não só `int_transactions+`: o relógio `rpt_reference_dates`, o histórico de status e
+  `dim_merchants` também precisam estar em dia (o ADR-0008 deixava o relógio de fora, e o
+  "agora" do agente ficaria parado até o diário).
 - **Lock:** a dbt Cloud não roda dois jobs do mesmo ambiente ao mesmo tempo; o job seguinte entra
   na fila.
 - **Por que `reconciliation_severity: error` no diário:** a dbt Cloud não executa Python
@@ -130,7 +137,8 @@ destino).
 - [x] `reconciliation_severity` configurável para o job diário.
 - [x] `scripts/medir_slo.py` (duração p95 e defasagem).
 - [x] Cenário C na prova da invariante; modo `incremental_limite` na validação BigQuery.
-- [ ] Criar os três jobs na dbt Cloud e o alerta (fora do escopo do desafio).
+- [x] Jobs definidos como código em `orchestration/dbt_cloud/jobs.yml`.
+- [ ] Aplicar na conta dbt Cloud (`sync`) e configurar o alerta (fora do escopo do desafio).
 
 ## Plano de execução
 

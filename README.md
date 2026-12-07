@@ -457,11 +457,11 @@ Olhando só o código legado, em ordem de impacto provável:
 - Ainda a fazer: `require_partition_filter = true` no raw, cotas por usuário e labels de
   custo por modelo.
 
-**Orquestração na dbt Cloud** ([ADR-0018](docs/adr/0018-orquestracao-dbt-cloud-e-slo.md)):
+**Orquestração na dbt Cloud** ([ADR-0018](docs/adr/0018-orquestracao-dbt-cloud-e-slo.md); jobs como código em [`orchestration/dbt_cloud/jobs.yml`](orchestration/dbt_cloud/jobs.yml), desenho em [`orchestration/README.md`](orchestration/README.md)):
 
 - **Job "15 min"** (`*/15 * * * *`): `dbt source freshness` (raw parado → alerta e não segue);
-  depois `dbt build -s int_transactions+ fct_settlements+ --exclude tag:full_scan --vars
-  '{limit_merge_days: 35}'`. O MERGE do fato só toca as partições dos últimos 35 dias: o crédito
+  depois `dbt build --exclude tag:full_scan metricflow_time_spine --vars '{limit_merge_days:
+  35}'` (todo o DAG, inclusive o relógio `rpt_reference_dates`). O MERGE do fato só toca as partições dos últimos 35 dias: o crédito
   repassa em D+30 e o vínculo chega com 30 ou 31 dias (com 30 dias, 403 repasses esperariam o
   diário; com 35, nenhum).
 - **Job "Diário 3h"**: `dbt build --vars '{incremental_lookback_hours: 27,
