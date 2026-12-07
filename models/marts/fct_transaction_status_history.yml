@@ -18,7 +18,7 @@ models:
           Não some valores por aqui: uma transação tem várias linhas.
     columns:
       - name: status_interval_id
-        description: "Chave do intervalo: md5 de transaction_id, status e valid_from_utc."
+        description: "Chave do intervalo: hash (md5) de transaction_id, status e valid_from_utc, via macros cross-database do dbt."
         data_tests:
           - unique
           - not_null

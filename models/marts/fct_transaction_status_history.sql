@@ -42,8 +42,7 @@ with
     watermarks as (
         {%- if is_incremental() %}
         select
-            coalesce(max(_last_ingested_at), timestamp '1900-01-01')
-                - interval '{{ lookback }} hours' as event_watermark
+            {{ subtract_hours("coalesce(max(_last_ingested_at), timestamp '1900-01-01')", lookback) }} as event_watermark
         from {{ this }}
         {%- else %}
         select timestamp '1900-01-01' as event_watermark
@@ -136,7 +135,7 @@ with
 
     , final as (
         select
-            md5(transaction_id || '|' || status || '|' || cast(valid_from_utc as varchar)) as status_interval_id
+            {{ dbt.hash(dbt.concat(['transaction_id', "'|'", 'status', "'|'", dbt.safe_cast('valid_from_utc', dbt.type_string())])) }} as status_interval_id
             , transaction_id
             , merchant_id
             , status_sequence

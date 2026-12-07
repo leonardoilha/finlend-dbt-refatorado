@@ -56,10 +56,8 @@ with
     watermarks as (
         {%- if is_incremental() %}
         select
-            coalesce(max(_last_ingested_at), timestamp '1900-01-01')
-                - interval '{{ lookback }} hours' as tx_watermark
-            , coalesce(max(_settlement_ingested_at), timestamp '1900-01-01')
-                - interval '{{ lookback }} hours' as settlement_watermark
+            {{ subtract_hours("coalesce(max(_last_ingested_at), timestamp '1900-01-01')", lookback) }} as tx_watermark
+            , {{ subtract_hours("coalesce(max(_settlement_ingested_at), timestamp '1900-01-01')", lookback) }} as settlement_watermark
         from {{ this }}
         {%- else %}
         select

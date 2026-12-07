@@ -238,7 +238,8 @@ fct_settlements    PARTITION BY settlement_date     CLUSTER BY merchant_id
 
 Esses configs já estão nos modelos, condicionados a `target.type == 'bigquery'`. Diferenças
 de dialeto: `DATETIME(ts, 'America/Sao_Paulo')` no lugar de `AT TIME ZONE` (já na macro
-`to_business_tz`), `ARRAY_AGG(status ORDER BY updated_at DESC, rank DESC LIMIT 1)[OFFSET(0)]`
+`to_business_tz`), `TIMESTAMP_SUB(ts, INTERVAL 3 HOUR)` na marca d'água (já na macro
+`subtract_hours`), `ARRAY_AGG(status ORDER BY updated_at DESC, rank DESC LIMIT 1)[OFFSET(0)]`
 no lugar de `arg_max`, `UNNEST` na ponte e `NUMERIC` no lugar de `DECIMAL(18,2)`.
 
 **Quanto cada execução escanearia.** O lote 1 é pequeno demais para medir, então estimo com

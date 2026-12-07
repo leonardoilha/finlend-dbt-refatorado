@@ -22,3 +22,22 @@
 {% macro to_business_date(column) -%}
     cast({{ to_business_tz(column) }} as date)
 {%- endmacro %}
+
+
+{#
+  Subtrai N horas de um TIMESTAMP, nos dois dialetos. Usada nas marcas d'água incrementais.
+  DuckDB  : ts - interval 3 hour
+  BigQuery: timestamp_sub(ts, interval 3 hour)
+  O formato antigo, interval '3 hours' (unidade dentro das aspas), só funcionava no DuckDB.
+#}
+{% macro subtract_hours(column, hours) -%}
+    {{ return(adapter.dispatch('subtract_hours')(column, hours)) }}
+{%- endmacro %}
+
+{% macro default__subtract_hours(column, hours) -%}
+    ({{ column }} - interval {{ hours | int }} hour)
+{%- endmacro %}
+
+{% macro bigquery__subtract_hours(column, hours) -%}
+    timestamp_sub({{ column }}, interval {{ hours | int }} hour)
+{%- endmacro %}
