@@ -98,3 +98,30 @@ metrics:
     type: simple
     type_params:
       measure: settlement_count
+
+  - name: fee_at_risk_brl
+    label: "Taxa em risco (R$, estimativa)"
+    description: >
+      Estimativa da parte da receita de taxas que pode ser devolvida se a FinLend devolver a
+      taxa quando a venda é estornada ou contestada. Parte da taxa do repasse proporcional ao
+      valor da venda, pela data do repasse (mesmo tempo de fee_revenue_brl). NÃO é receita e
+      não deve ser subtraída dela sem confirmação do financeiro (ADR-0014).
+    type: simple
+    type_params:
+      measure: fee_at_risk_brl
+
+  - name: reversed_before_settlement_transactions
+    label: "Repasses de venda já desfeita"
+    description: >
+      Vendas estornadas ou contestadas antes da data do repasse que foram repassadas mesmo
+      assim, pelo valor cheio. Quase só crédito (D+30). Sinal de conciliação (ADR-0014).
+    type: simple
+    type_params:
+      measure: reversed_before_settlement_transactions
+
+  - name: reversed_before_settlement_brl
+    label: "Valor repassado de venda já desfeita (R$)"
+    description: "Valor das vendas desfeitas antes do repasse e repassadas mesmo assim, pela data do repasse."
+    type: simple
+    type_params:
+      measure: reversed_before_settlement_brl

@@ -20,7 +20,7 @@ pip install -r requirements.txt
 export DBT_PROFILES_DIR=.
 
 python scripts/carregar_lote.py 1        # carrega o lote 1 no schema raw (finlend.duckdb)
-dbt build                                # 11 modelos + 84 testes (esperado: 1 aviso, ver abaixo)
+dbt build                                # 11 modelos + 91 testes (esperado: 2 avisos, ver abaixo)
 
 ./scripts/perguntas_semanticas.sh        # Parte 3: as 5 perguntas no MetricFlow -> resultados/
 python scripts/provar_invariante.py      # Parte 4: incremental == full refresh (sai 1 se diferente)
@@ -35,10 +35,14 @@ python scripts/demonstrar_nao_determinismo.py
 
 Versões testadas: dbt-core 1.12.8, dbt-duckdb 1.11.1, dbt-metricflow 0.16.0, DuckDB 2.0.
 
-O `dbt build` sobre o lote 1 roda 11 modelos e 84 testes, com 83 testes ok e **1 aviso intencional**: 17
-transações aparecem em repasses do lote 1 mas só chegam no lote 2. O teste de
-relacionamento tem severidade `warn` porque isso é atraso do ingestor, não erro do modelo.
-Depois do lote 2 o aviso some.
+O `dbt build` sobre o lote 1 roda 11 modelos e 91 testes, com 89 testes ok e **2 avisos intencionais**:
+
+- 17 transações aparecem em repasses do lote 1 mas só chegam no lote 2. O teste de
+  relacionamento tem severidade `warn` porque isso é atraso do ingestor, não erro do modelo.
+  Depois do lote 2 o aviso some.
+- 115 vendas foram estornadas ou contestadas antes da data do repasse e repassadas mesmo assim
+  (R$ 9.089,78, quase todas no crédito, que repassa em D+30). É sinal de conciliação para o
+  financeiro, não erro do modelo ([ADR-0014](docs/adr/0014-taxa-em-risco-e-repasse-de-venda-estornada.md)).
 
 ## Arquitetura
 
@@ -344,7 +348,8 @@ que foi descartado e o que ainda precisa ser decidido.
 | "Último mês" / "última semana" / "este trimestre" | Mês-calendário anterior; semana anterior de segunda a domingo; trimestre até hoje. O agente cita a leitura e a alternativa | Padrão de relatório financeiro. Os resultados alternativos estão no SEMANTIC_NOTES |
 | "Hoje" / "agora" | Maior `_ingested_at`, em Brasília | Dado pelo enunciado; materializado em `rpt_reference_dates` |
 | Repasse reenviado | Dedup por `settlement_id`, fica a entrega mais recente | Não acontece nos lotes, mas evita fan-out se `paid_at` vier por reenvio |
-| Taxa devolvida em estorno após repasse | Não tratado; registrado como pergunta para o financeiro | Não há dado para decidir |
+| Taxa devolvida em estorno após repasse | Receita sem desconto; taxa em risco como estimativa separada (R$ 662,91 no lote 1) e pergunta ao financeiro ([ADR-0014](docs/adr/0014-taxa-em-risco-e-repasse-de-venda-estornada.md)) | Não há dado para decidir; descontar afirmaria uma regra desconhecida |
+| Venda desfeita antes do repasse e repassada mesmo assim | Flag + teste de aviso (115 casos, R$ 9.089,78) | Pode ser pagamento a mais ou compensação fora dos dados; o modelo acusa, não corrige |
 | Histórico de nome do merchant | SCD 1 (nome atual) | A fonte não tem histórico; SCD 2 por snapshot fica como próximo passo |
 
 ### Uso de IA

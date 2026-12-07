@@ -71,6 +71,8 @@ flowchart TD
 |---|---|---|---|---|
 | Grão do fato principal | ✅ Uma linha por transação, estado atual | Tabela de eventos como fato; snapshot SCD 2 | O agente erraria o dedup; histórico de status não foi pedido | [0003](adr/0003-grao-e-status-atual-por-updated-at.md) |
 | Como escolher o status atual | ✅ `arg_max` por `updated_at`, desempate por precedência | `row_number` por `_ingested_at` | Medido: erra 212 transações | [0003](adr/0003-grao-e-status-atual-por-updated-at.md) |
+| Taxa devolvida no estorno | ✅ Receita sem desconto + `fee_at_risk_brl` como estimativa (R$ 662,91) e pergunta ao financeiro ⚠️ | Descontar da receita; só registrar no README | Descontar afirma regra sem dado; só README não é consultável | [0014](adr/0014-taxa-em-risco-e-repasse-de-venda-estornada.md) |
+| Venda desfeita antes do repasse e repassada (crédito D+30) | ✅ Flag + teste `warn` (115 casos, R$ 9.089,78) | Teste `error`; ignorar | O modelo não pode corrigir conciliação; travaria a execução de 15 min | [0014](adr/0014-taxa-em-risco-e-repasse-de-venda-estornada.md) |
 | Histórico de status ("qual era o status em X") | ✅ `fct_transaction_status_history` com `[valid_from, valid_to)` e recálculo da transação inteira no incremental | Snapshot do dbt; fechar só a última linha; `9999-12-31` | Snapshot usa horário de ingestão; 153 eventos fora de ordem quebram o "fechar a última" | [0012](adr/0012-historico-de-status-com-valid-from-valid-to.md) |
 | Deduplicar no staging ou no fato | ✅ No fato, com agregações idempotentes | Dedup no staging | O incremental precisaria reler tudo ou deduplicar duas vezes | [0003](adr/0003-grao-e-status-atual-por-updated-at.md) |
 | O que é "receita" da FinLend | ✅ Taxas dos repasses ⚠️ | TPV (como o legado) | O enunciado diz que a taxa é "retida pela FinLend" | [0004](adr/0004-receita-de-taxas-no-grao-do-repasse.md) |
@@ -81,8 +83,8 @@ flowchart TD
 | Estilo de código | ✅ academy-dbt (formatação e estrutura) | Estilo misto; guia da dbt Labs; SQLFluff agora | Padrão que o Leonardo pratica; SQLFluff fica para o CI | [0002](adr/0002-codestyle-academy-dbt.md) |
 | Prefixos de coluna (`vl_`, `nk_`...) | Não adotar na entrega | Renomear tudo | Mexe em todos os arquivos e nos resultados já conferidos | [0011](adr/0011-prefixos-de-coluna.md) |
 
-**Critério de sucesso da etapa:** `dbt build` sem erro no lote 1 (77 testes ok + 1 aviso
-intencional de repasse que chega antes da transação), teste singular de status recalculado
+**Critério de sucesso da etapa:** `dbt build` sem erro no lote 1 (89 testes ok + 2 avisos
+intencionais: repasse que chega antes da transação e repasse de venda já desfeita), teste singular de status recalculado
 sem divergência, conciliação de taxas fonte = fato = resumo.
 
 ## Etapa 3 — Camada semântica para IA
@@ -163,7 +165,8 @@ Em ordem de impacto no número publicado. Cada uma tem dono e o ADR onde a respo
 
 | # | Decisão em aberto | Quem decide | Hoje assumimos | ADR |
 |---|---|---|---|---|
-| 1 | Reconhecimento da receita de taxas (`settlement_date` × `paid_at`) e devolução de taxa em estorno após repasse | Financeiro | `settlement_date`, sem devolução ⚠️ | [0004](adr/0004-receita-de-taxas-no-grao-do-repasse.md) |
+| 1 | Devolução de taxa em estorno (R$ 662,91 em risco) e repasse de venda já desfeita (R$ 9.089,78): pagamento a mais ou compensado? | Financeiro | Sem devolução; medido como taxa em risco e flag ⚠️ | [0014](adr/0014-taxa-em-risco-e-repasse-de-venda-estornada.md) |
+| 1b | Reconhecimento da receita de taxas (`settlement_date` × `paid_at`) | Financeiro | `settlement_date` ⚠️ | [0004](adr/0004-receita-de-taxas-no-grao-do-repasse.md) |
 | 2 | Taxa de chargeback oficial: coorte ou data do evento | Risco / produto | Coorte ⚠️ | [0007](adr/0007-camada-semantica-metricflow.md) |
 | 3 | Definição de "volume": capturadas alguma vez × capturadas e não estornadas | Produto | Capturadas alguma vez ⚠️ | [0007](adr/0007-camada-semantica-metricflow.md) |
 | 4 | Meta do SLO (15 min em 95%) e defasagem aceitável para o agente informar | Produto | 95% / 30 min ⚠️ | [0008](adr/0008-orquestracao-e-slo-de-15-minutos.md) |
