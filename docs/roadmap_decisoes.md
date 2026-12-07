@@ -119,7 +119,7 @@ nenhum número em `resultados/`.
 
 ```mermaid
 flowchart TD
-    W{"Janela de reprocessamento"} -->|"N dias de created_at"| X1["❌ 3 dias perdem 29 transações;<br/>7 dias perdem 10"]
+    W{"Janela de reprocessamento"} -->|"N dias de created_at"| X1["❌ 3 dias perdem 43 transações;<br/>7 dias perdem 12 (ADR-0016)"]
     W -->|"_ingested_at - 3h"| OK1["✅ ADR-0006"]
     E{"Estratégia"} -->|"append + dedup na leitura"| X2["❌ dedup em toda consulta"]
     E -->|"insert_overwrite por partição"| X3["❌ status antigo reescreve<br/>partição inteira"]
@@ -128,6 +128,9 @@ flowchart TD
     OK2 --> P{"Como provar?"}
     P -->|"script com dois bancos<br/>e EXCEPT ALL"| OK3["✅ provar_invariante.py"]
     OK3 --> CI["✅ CI em cada PR<br/>ADR-0009"]
+    OK1 --> R{"E a linha que chega<br/>antes da margem?"}
+    R -->|"full refresh semanal às cegas"| X5["❌ caro e até 7 dias errado"]
+    R -->|"teste diário + full refresh<br/>só da cadeia afetada"| OK4["✅ ADR-0016"]
 ```
 
 | Pergunta | Escolha | Alternativas descartadas | Por quê | ADR |
@@ -136,6 +139,7 @@ flowchart TD
 | Janela | ✅ `_ingested_at` com margem de 3h ⚠️ | N dias de `created_at` | Medido no lote 2 | [0006](adr/0006-incremental-por-ingested-at.md) |
 | Repasse que chega antes da transação | ✅ Buscar na ponte inteira | Só repasses novos | 17 casos no lote 1 | [0006](adr/0006-incremental-por-ingested-at.md) |
 | Prova da invariante | ✅ Script com dois bancos independentes | Teste dbt único | O teste vê só um banco; a invariante compara dois caminhos | [0006](adr/0006-incremental-por-ingested-at.md) |
+| Linha que chega antes da margem de 3h | ✅ Reconciliação diária (teste `warn`) + full refresh só da cadeia afetada | Full refresh semanal ou diário às cegas; lookback maior; teste `error` | Corrige em até 24h e só paga o rebuild quando há erro (~US$ 12/mês de teste ⚠️) | [0016](adr/0016-reconciliacao-diaria-do-incremental.md) |
 | Partições antigas no BigQuery | 🟡 `incremental_predicates` de 35 dias + execução diária sem limite | Sempre sem limite; full refresh diário | MERGE em partição antiga custa caro 96 vezes por dia | [0008](adr/0008-orquestracao-e-slo-de-15-minutos.md) |
 | Código para DuckDB e BigQuery | ✅ Mesmo código, macros com dispatch, validação de sintaxe BigQuery sem conexão na CI | Só DuckDB + README (recomendação inicial); `if target.type` nos modelos; dois projetos | Escolha do Leonardo; a semana de domingo do BigQuery mudaria a pergunta 3 sem erro | [0013](adr/0013-escopo-de-compatibilidade-com-bigquery.md) |
 | O que é "pronto" para o near real time | 🟡 SLO: ≤ 15 min em 95% das execuções; defasagem ≤ 30 min em 95% ⚠️ | 100% das execuções; SLO por horário da transação | 100% vira alerta ignorado; o atraso do ingestor (p95 29 min) não é do dbt | [0008](adr/0008-orquestracao-e-slo-de-15-minutos.md) |
@@ -156,7 +160,7 @@ depois da refatoração de estilo).
 | Pergunta | Escolha | Alternativas descartadas | Por quê | ADR |
 |---|---|---|---|---|
 | Qual extra fazer | ✅ Custo, com esboço de orquestração | Só orquestração | O custo sai direto da leitura do legado e já é resolvido pelas Partes 2 e 4 | — |
-| Cadências em produção | 🟡 15 min + diária 3h + full refresh semanal, com lock | Só 15 min; streaming | Fecha os pontos cegos do incremental sem pagar full refresh diário | [0008](adr/0008-orquestracao-e-slo-de-15-minutos.md) |
+| Cadências em produção | 🟡 15 min + diária 3h com reconciliação e full refresh condicional (ADR-0016), com lock | Só 15 min; streaming | Fecha os pontos cegos do incremental sem pagar full refresh diário | [0008](adr/0008-orquestracao-e-slo-de-15-minutos.md) |
 
 ---
 
