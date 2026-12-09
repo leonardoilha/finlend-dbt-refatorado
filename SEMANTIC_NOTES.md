@@ -29,8 +29,6 @@ Toda resposta diz "dados até HH:MM (Brasília)", com o horário de `reference__
 
 ## 1. Mapa de tabelas
 
-Ouro (o que o agente e os analistas leem):
-
 | Tabela | Grão e chave | Origem | Atualização | Para que serve | Semantic model |
 |---|---|---|---|---|---|
 | `fct_transactions` | uma linha por transação; `transaction_id` | `int_transactions` | incremental a cada 15 min ([ADR-0006](docs/adr/0006-incremental-por-ingested-at.md), [ADR-0018](docs/adr/0018-orquestracao-dbt-cloud-e-slo.md)) | volume, TPV, estornos, chargebacks, clientes únicos, taxa em risco. Estado atual da transação, datas em Brasília | `transactions` |
@@ -41,7 +39,7 @@ Ouro (o que o agente e os analistas leem):
 | `merchant_summary` | uma linha por merchant; `merchant_id` | `dim_merchants`, `fct_transactions`, `fct_settlements` (ouro → ouro, [ADR-0019](docs/adr/0019-arquitetura-medalhao.md)) | tabela, a cada execução | resumo da história inteira, sem período. Substitui o legado | nenhum |
 | `metricflow_time_spine` | um dia; `date_day` | gerada | tabela | calendário do MetricFlow | (interna) |
 
-Prata (uso interno, em UTC; o agente **não** lê, [ADR-0015](docs/adr/0015-intermediate-utc-e-marts-em-brasilia.md)):
+Intermediate (uso interno, em UTC; o agente **não** lê, [ADR-0015](docs/adr/0015-intermediate-utc-e-marts-em-brasilia.md)):
 
 | Tabela | Grão | Papel |
 |---|---|---|
